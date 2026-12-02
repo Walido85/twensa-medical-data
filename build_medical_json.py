@@ -6,10 +6,11 @@ import time
 import hashlib
 import logging
 from datetime import datetime, timezone
-from collections import defaultdict
+from collections import defaultdict, Counter
 import requests
 import urllib3
 import pandas as pd
+from lxml import etree
 from unidecode import unidecode
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
@@ -25,7 +26,7 @@ CACHE_FILE = os.path.join(DATA_DIR, "geocode_cache.json")
 CUSTOM_FILE = os.path.join(DATA_DIR, "custom_submissions.json")
 MAX_GEOCODE_ATTEMPTS = 60
 
-USER_AGENT = "TwensaNetMedicalDirectory/1.2 (+https://" + "twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/1.3 (+https://" + "twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
@@ -289,13 +290,75 @@ def fetch_osm():
     return records
 
 # ==============================================================================
-# 2. RESILIENT PARSER FOR TUNISIAN GOVERNMENT OPEN DATA (INCLUDING MALFORMED .XML)
+# 2. RESILIENT XML / EXCEL / CSV PARSER FOR TUNISIAN GOVERNMENT OPEN DATA
 # ==============================================================================
+def parse_resilient_xml(content):
+    """Parses real or slightly malformed government XML (UTF-16, BOM, unescaped &, nested wrappers)."""
+    if content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = content.decode("utf-16", errors="ignore")
+    else:
+        text = None
+        for enc in ("utf-8-sig", "utf-8", "cp1252", "latin1"):
+            try:
+                text = content.decode(enc)
+                break
+            except Exception:
+                continue
+        if text is None:
+            text = content.decode("latin1", errors="ignore")
+
+    idx = text.find("<")
+    if idx == -1:
+        return None
+    text = re.sub(r"<\?xml[^>]*\?>", "", text[idx:], count=1).strip()
+
+    try:
+        parser = etree.XMLParser(recover=True, huge_tree=True)
+        root = etree.fromstring(text.encode("utf-8", errors="ignore"), parser=parser)
+    except Exception as e:
+        log.warning(f"  Resilient XML parse error: {e}")
+        return None
+    if root is None:
+        return None
+
+    candidates = []
+    for elem in root.iter():
+        children = [c for c in elem if isinstance(c.tag, str)]
+        if len(children) >= 2:
+            leaf_count = sum(1 for c in children if len(c) == 0)
+            if leaf_count >= 2:
+                candidates.append(elem)
+
+    if not candidates:
+        return None
+
+    record_tag, _ = Counter(e.tag for e in candidates).most_common(1)[0]
+    rows = []
+    for elem in candidates:
+        if elem.tag != record_tag:
+            continue
+        row = {}
+        for child in elem:
+            if not isinstance(child.tag, str):
+                continue
+            tag_name = child.tag.split("}")[-1].strip()
+            val = "".join(child.itertext()).strip()
+            if val:
+                row[tag_name] = val
+        if row:
+            rows.append(row)
+
+    if rows:
+        log.info(f"  Resilient XML parser extracted {len(rows)} structured records (<{record_tag.split('}')[-1]}>)!")
+        return pd.DataFrame(rows)
+    return None
+
 def read_tabular_bytes(content, url, fmt=""):
     url_l = url.lower()
     fmt_l = fmt.lower()
     raw = content.lstrip(b"\xef\xbb\xbf\r\n\t ")
 
+    # 1. Excel formats
     if raw.startswith(b"PK\x03\x04") or url_l.endswith(".xlsx") or fmt_l == "xlsx":
         try:
             return pd.read_excel(io.BytesIO(content), engine="openpyxl")
@@ -307,18 +370,13 @@ def read_tabular_bytes(content, url, fmt=""):
         except Exception:
             pass
 
-    if raw.startswith(b"<"):
-        try:
-            return pd.read_xml(io.BytesIO(raw))
-        except Exception:
-            pass
-        try:
-            tables = pd.read_html(io.BytesIO(raw))
-            if tables:
-                return tables[0]
-        except Exception:
-            pass
+    # 2. Resilient XML (handles UTF-16, BOM, unescaped &, nested record tags)
+    if url_l.endswith(".xml") or fmt_l == "xml" or raw.startswith(b"<") or content.startswith((b"\xff\xfe", b"\xfe\xff")):
+        df_xml = parse_resilient_xml(content)
+        if df_xml is not None and not df_xml.empty:
+            return df_xml
 
+    # 3. CSV / TSV / Semicolon-delimited
     for enc in ("utf-8-sig", "utf-8", "cp1256", "latin1"):
         for sep in (";", "\t", ",", "|"):
             try:
@@ -328,23 +386,6 @@ def read_tabular_bytes(content, url, fmt=""):
             except Exception:
                 continue
 
-    for enc in ("utf-8-sig", "cp1256", "latin1"):
-        try:
-            text = content.decode(enc, errors="ignore")
-            rows = []
-            for line in text.splitlines():
-                m = re.search(r"\b([234579]\d{7})\b", line)
-                if not m:
-                    continue
-                phone = m.group(1)
-                rest = clean_str(line.replace(phone, " "))
-                if len(rest) >= 4:
-                    rows.append({"nom": rest, "tel": phone, "adresse": rest})
-            if len(rows) > 10:
-                log.info(f"  Raw-line phone parser recovered {len(rows)} rows with phone numbers!")
-                return pd.DataFrame(rows)
-        except Exception:
-            continue
     return None
 
 def pick_col(cols, candidates):
@@ -388,7 +429,7 @@ def fetch_ckan_datasets():
                 continue
 
             cols = list(df.columns)
-            log.info(f"  Columns in {label}: {cols[:12]}")
+            log.info(f"  Columns in {label}: {cols[:15]}")
             c_name = pick_col(cols, ["nom", "officine", "raison", "prestataire", "medecin", "libelle", "name"])
             c_prenom = pick_col(cols, ["prenom", "prénom"])
             c_spec = pick_col(cols, ["specialit", "spécialit", "discipline"])
@@ -458,7 +499,7 @@ def fetch_ckan_datasets():
     return records
 
 # ==============================================================================
-# 3. SMART MERGE
+# 3. SMART MERGE + CROSS-DATASET PHONE ENRICHMENT
 # ==============================================================================
 def merge_records(osm_recs, gov_recs, custom_recs):
     merged = {}
@@ -492,6 +533,25 @@ def merge_records(osm_recs, gov_recs, custom_recs):
         ingest(r)
     for r in custom_recs:
         ingest(r, priority=True)
+
+    # Cross-governorate phone enrichment for identical full names (e.g. CNAM vs Ministry XML)
+    phone_index = defaultdict(set)
+    for rec in merged.values():
+        if rec.get("phone"):
+            tk = sorted_name_tokens(rec["name_fr"])
+            if len(tk) >= 6:
+                phone_index[(rec["category"], tk)].add(rec["phone"])
+
+    enriched = 0
+    for rec in merged.values():
+        if not rec.get("phone"):
+            tk = sorted_name_tokens(rec["name_fr"])
+            phones = phone_index.get((rec["category"], tk))
+            if phones and len(phones) == 1:
+                rec["phone"] = next(iter(phones))
+                enriched += 1
+    if enriched:
+        log.info(f"Cross-dataset phone enrichment matched {enriched} additional records!")
 
     return list(merged.values())
 
