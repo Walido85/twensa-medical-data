@@ -11,6 +11,8 @@ import requests
 import urllib3
 import pandas as pd
 import duckdb
+import osmium
+import tempfile
 from lxml import etree
 from unidecode import unidecode
 
@@ -32,7 +34,7 @@ REQUIRE_PHONE = True
 REQUIRE_ADDRESS = True
 MIN_PHARMACIES_PER_GOV = 20  # Guarantees zero governorates ever show 0 pharmacies (backfills verified official addresses only if a gov has < 20 phone-verified pharmacies)
 
-USER_AGENT = "TwensaNetMedicalDirectory/2.1 (+https://" + "twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/2.2 (+https://" + "twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
@@ -46,11 +48,7 @@ CKAN_DATASETS = {
     "pharmacies_officine": "70c17e88-7b66-47ad-b88a-1d023e6b5193",
 }
 
-OVERPASS_MIRRORS = [
-    "https://" + "overpass-api.de/api/interpreter",
-    "https://" + "lz4.overpass-api.de/api/interpreter",
-    "https://" + "overpass.kumi.systems/api/interpreter",
-]
+GEOFABRIK_PBF_URL = "https://" + "download.geofabrik.de/africa/tunisia-latest.osm.pbf"
 
 NOMINATIM_URL = "https://" + "nominatim.openstreetmap.org/search"
 
@@ -359,64 +357,31 @@ def fetch_overture_places():
     return records
 
 # ==============================================================================
-# 2. FETCH OPENSTREETMAP (OVERPASS API)
+# 2. FETCH OPENSTREETMAP VIA GEOFABRIK DAILY PBF (FAST, ZERO TIMEOUTS)
 # ==============================================================================
-def _run_overpass(query, label):
-    for url in OVERPASS_MIRRORS:
-        try:
-            r = SESSION.post(url, data={"data": query}, timeout=85)
-            if r.status_code == 200:
-                els = r.json().get("elements", [])
-                log.info(f"OSM {label} fetched {len(els)} elements via {url}")
-                return els
-        except Exception as e:
-            log.warning(f"Overpass {label} mirror {url} failed: {e}")
-    return []
+OSM_AMENITIES = {"pharmacy", "doctors", "dentist", "clinic", "hospital"}
+OSM_HEALTHCARE = {"pharmacy", "doctor", "dentist", "clinic", "hospital", "laboratory", "physiotherapist"}
 
-def fetch_osm():
-    log.info("Fetching Tunisia health facilities from OpenStreetMap Overpass API (split fast queries)...")
-    q_pharm = """
-    [out:json][timeout:60];
-    area["ISO3166-1"="TN"][admin_level=2]->.tn;
-    (
-      nwr["amenity"="pharmacy"](area.tn);
-      nwr["healthcare"="pharmacy"](area.tn);
-    );
-    out center tags;
-    """
-    q_med = """
-    [out:json][timeout:60];
-    area["ISO3166-1"="TN"][admin_level=2]->.tn;
-    (
-      nwr["amenity"~"doctors|dentist|clinic|hospital"](area.tn);
-      nwr["healthcare"~"doctor|dentist|clinic|hospital|laboratory|physiotherapist"](area.tn);
-    );
-    out center tags;
-    """
-    elements = _run_overpass(q_pharm, "pharmacies") + _run_overpass(q_med, "doctors/clinics")
-    if not elements:
-        log.error("All Overpass mirrors failed.")
-        return []
+class TunisiaHealthOSMHandler(osmium.SimpleHandler):
+    def __init__(self):
+        super().__init__()
+        self.records = []
 
-    records = []
-    for el in elements:
-        tags = el.get("tags", {})
+    def _process(self, tags_obj, lat, lng):
+        amenity = tags_obj.get("amenity", "")
+        healthcare = tags_obj.get("healthcare", "")
+        if amenity not in OSM_AMENITIES and healthcare not in OSM_HEALTHCARE:
+            return
+
+        tags = {t.k: t.v for t in tags_obj}
         name_fr = clean_str(tags.get("name:fr") or tags.get("name") or tags.get("official_name"))
         name_ar = clean_str(tags.get("name:ar") or tags.get("name"))
         if not name_fr and not name_ar:
-            continue
+            return
         name_fr = name_fr or name_ar
         name_ar = name_ar or name_fr
 
-        lat = el.get("lat") or el.get("center", {}).get("lat")
-        lng = el.get("lon") or el.get("center", {}).get("lon")
-        if not lat or not lng:
-            continue
-
-        amenity = tags.get("amenity", "")
-        healthcare = tags.get("healthcare", "")
         spec_raw = tags.get("healthcare:speciality") or tags.get("speciality") or healthcare or amenity
-
         if amenity == "pharmacy" or healthcare == "pharmacy":
             category, spec_slug = "pharmacies", "pharmacie"
         elif amenity in ("hospital", "clinic") or healthcare in ("hospital", "clinic", "laboratory"):
@@ -436,7 +401,7 @@ def fetch_osm():
         phone = clean_phone(tags.get("phone") or tags.get("contact:phone") or tags.get("mobile"))
         whatsapp = clean_phone(tags.get("contact:whatsapp"))
 
-        records.append({
+        self.records.append({
             "category": category,
             "name_fr": name_fr,
             "name_ar": name_ar,
@@ -454,8 +419,45 @@ def fetch_osm():
             "cnam": False,
             "source": "osm",
         })
-    log.info(f"OSM fetched: {len(records)} records.")
-    return records
+
+    def node(self, n):
+        if n.location.valid() and (n.tags.get("amenity") in OSM_AMENITIES or n.tags.get("healthcare") in OSM_HEALTHCARE):
+            self._process(n.tags, n.location.lat, n.location.lon)
+
+    def way(self, w):
+        if w.tags.get("amenity") in OSM_AMENITIES or w.tags.get("healthcare") in OSM_HEALTHCARE:
+            pts = [(nd.location.lat, nd.location.lon) for nd in w.nodes if nd.location.valid()]
+            if pts:
+                avg_lat = sum(p[0] for p in pts) / len(pts)
+                avg_lng = sum(p[1] for p in pts) / len(pts)
+                self._process(w.tags, avg_lat, avg_lng)
+
+def fetch_osm():
+    log.info(f"Downloading Geofabrik Tunisia OSM PBF extract ({GEOFABRIK_PBF_URL})...")
+    tmp_pbf = os.path.join(tempfile.gettempdir(), "tunisia-latest.osm.pbf")
+    try:
+        with SESSION.get(GEOFABRIK_PBF_URL, stream=True, timeout=120) as r:
+            r.raise_for_status()
+            with open(tmp_pbf, "wb") as f:
+                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        f.write(chunk)
+        size_mb = os.path.getsize(tmp_pbf) / (1024 * 1024)
+        log.info(f"Downloaded tunisia-latest.osm.pbf ({size_mb:.1f} MB). Parsing with osmium...")
+        handler = TunisiaHealthOSMHandler()
+        handler.apply_file(tmp_pbf, locations=True, idx="flex_mem")
+        with_phone = sum(1 for r in handler.records if r.get("phone"))
+        log.info(f"OSM PBF parsed: {len(handler.records)} health records ({with_phone} with phone numbers)!")
+        return handler.records
+    except Exception as e:
+        log.error(f"Geofabrik OSM PBF fetch/parse failed: {e}")
+        return []
+    finally:
+        if os.path.exists(tmp_pbf):
+            try:
+                os.remove(tmp_pbf)
+            except OSError:
+                pass
 
 # ==============================================================================
 # 3. TUNISIAN GOVERNMENT OPEN DATA (CNAM + Ministry Specialists XML + Officines)
