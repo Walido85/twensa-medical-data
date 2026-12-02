@@ -25,10 +25,11 @@ CACHE_FILE = os.path.join(DATA_DIR, "geocode_cache.json")
 CUSTOM_FILE = os.path.join(DATA_DIR, "custom_submissions.json")
 MAX_GEOCODE_ATTEMPTS = 60
 
-USER_AGENT = "TwensaNetMedicalDirectory/1.1 (+https://twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/1.2 (+https://" + "twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
+CKAN_HOST = "https://" + "catalog.data.gov.tn"
 CKAN_DATASETS = {
     "cnam_providers": "7e3777fc-2baf-46b2-a604-13a9656c56f1",
     "specialists_prive": "08146867-841e-498e-8f72-94cab501b00e",
@@ -36,10 +37,12 @@ CKAN_DATASETS = {
 }
 
 OVERPASS_MIRRORS = [
-    "https://overpass-api.de/api/interpreter",
-    "https://overpass.kumi.systems/api/interpreter",
-    "https://lz4.overpass-api.de/api/interpreter",
+    "https://" + "overpass-api.de/api/interpreter",
+    "https://" + "lz4.overpass-api.de/api/interpreter",
+    "https://" + "overpass.kumi.systems/api/interpreter",
 ]
+
+NOMINATIM_URL = "https://" + "nominatim.openstreetmap.org/search"
 
 # ==============================================================================
 # 24 TUNISIAN GOVERNORATES
@@ -147,7 +150,6 @@ def clean_phone(raw):
     s = clean_str(raw)
     if not s:
         return ""
-    # Find Tunisian 8-digit phone numbers (starting with 2, 3, 4, 5, 7, 9)
     m = re.search(r"(?:(?:\+|00)216[\s.\-]*)?([234579]\d(?:[\s.\-]?\d){6})", s)
     if m:
         digits = re.sub(r"\D", "", m.group(1))
@@ -156,14 +158,12 @@ def clean_phone(raw):
     return ""
 
 def detect_governorate(primary_text, secondary_text="", lat=None, lng=None):
-    # Check non-Tunis governorates first so "Avenue de Tunis, Sfax" always matches Sfax
     ordered_govs = [k for k in GOVERNORATES.keys() if k != "tunis"] + ["tunis"]
 
     for chunk in (primary_text, secondary_text):
         c = clean_str(chunk)
         if not c:
             continue
-        # Remove country name "Tunisie"/"Tunisia" and street "route/avenue de tunis" before matching
         c_lat = unidecode(c).lower()
         c_lat = re.sub(r"\b(tunisie|tunisia|avenue de tunis|route de tunis|rue de tunis)\b", " ", c_lat)
         c_ar = c.lower()
@@ -195,7 +195,6 @@ def detect_specialty(raw_spec, raw_type=""):
 def detect_shift(text, hours=""):
     t_blob = f"{clean_str(text).lower()} {unidecode(clean_str(text)).lower()}"
     h_blob = clean_str(hours).lower()
-    # Explicit night keywords in name/category OR evening opening time (19:30-/20:00-/24/7)
     if any(w in t_blob for w in ["nuit", "night", "ليل"]) or re.search(r"(19:30|20:00)\s*[-–]|24/7", h_blob):
         return "night"
     if any(w in t_blob for w in ["garde", "مناوب", "permanence"]):
@@ -212,7 +211,7 @@ def make_id(category, gov, name):
 def fetch_osm():
     log.info("Fetching Tunisia health facilities from OpenStreetMap Overpass API...")
     query = """
-    [out:json][timeout:120];
+    [out:json][timeout:60];
     area["ISO3166-1"="TN"][admin_level=2]->.tn;
     (
       nwr["amenity"~"pharmacy|doctors|dentist|clinic|hospital"](area.tn);
@@ -223,7 +222,7 @@ def fetch_osm():
     data = None
     for url in OVERPASS_MIRRORS:
         try:
-            r = SESSION.post(url, data={"data": query}, timeout=130)
+            r = SESSION.post(url, data={"data": query}, timeout=70)
             if r.status_code == 200:
                 data = r.json()
                 break
@@ -297,7 +296,6 @@ def read_tabular_bytes(content, url, fmt=""):
     fmt_l = fmt.lower()
     raw = content.lstrip(b"\xef\xbb\xbf\r\n\t ")
 
-    # 1. Excel formats (check magic bytes too, not just extension)
     if raw.startswith(b"PK\x03\x04") or url_l.endswith(".xlsx") or fmt_l == "xlsx":
         try:
             return pd.read_excel(io.BytesIO(content), engine="openpyxl")
@@ -309,7 +307,6 @@ def read_tabular_bytes(content, url, fmt=""):
         except Exception:
             pass
 
-    # 2. Real XML (only if starts with '<')
     if raw.startswith(b"<"):
         try:
             return pd.read_xml(io.BytesIO(raw))
@@ -322,7 +319,6 @@ def read_tabular_bytes(content, url, fmt=""):
         except Exception:
             pass
 
-    # 3. CSV / TSV / Semicolon-delimited (even if filename ends in .xml!)
     for enc in ("utf-8-sig", "utf-8", "cp1256", "latin1"):
         for sep in (";", "\t", ",", "|"):
             try:
@@ -332,7 +328,6 @@ def read_tabular_bytes(content, url, fmt=""):
             except Exception:
                 continue
 
-    # 4. Raw line fallback for fixed-width / space-delimited government files (e.g. "74406601 SMAOUI SAMIR ...")
     for enc in ("utf-8-sig", "cp1256", "latin1"):
         try:
             text = content.decode(enc, errors="ignore")
@@ -363,7 +358,7 @@ def pick_col(cols, candidates):
 def fetch_ckan_datasets():
     records = []
     for label, pkg_id in CKAN_DATASETS.items():
-        api_url = f"[https://catalog.data.gov.tn/api/3/action/package_show?id=](https://catalog.data.gov.tn/api/3/action/package_show?id=){pkg_id}"
+        api_url = f"{CKAN_HOST}/api/3/action/package_show?id={pkg_id}"
         log.info(f"Querying CKAN dataset: {label} ({pkg_id})")
         try:
             r = SESSION.get(api_url, timeout=45, verify=False)
@@ -421,7 +416,6 @@ def fetch_ckan_datasets():
                 city_raw = clean_str(row.get(c_city)) if c_city else ""
                 addr_raw = clean_str(row.get(c_addr)) if c_addr else ""
                 phone_raw = clean_phone(row.get(c_phone)) if c_phone else ""
-                # Fallback: check if phone is embedded in address/row text
                 if not phone_raw and addr_raw:
                     phone_raw = clean_phone(addr_raw)
                 if phone_raw:
@@ -464,7 +458,7 @@ def fetch_ckan_datasets():
     return records
 
 # ==============================================================================
-# 3. SMART MERGE (Matches "SAMIR SMAOUI" == "SMAOUI SAMIR" to Copy Phone Numbers!)
+# 3. SMART MERGE
 # ==============================================================================
 def merge_records(osm_recs, gov_recs, custom_recs):
     merged = {}
@@ -527,7 +521,7 @@ def geocode_missing(records):
             try:
                 time.sleep(1.05)
                 r = SESSION.get(
-                    "[https://nominatim.openstreetmap.org/search](https://nominatim.openstreetmap.org/search)",
+                    NOMINATIM_URL,
                     params={"q": q_key, "format": "json", "limit": 1, "countrycodes": "tn"},
                     timeout=10,
                 )
