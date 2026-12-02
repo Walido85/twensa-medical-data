@@ -23,7 +23,7 @@ log = logging.getLogger("twensa-med")
 DATA_DIR = "data"
 CACHE_FILE = os.path.join(DATA_DIR, "geocode_cache.json")
 CUSTOM_FILE = os.path.join(DATA_DIR, "custom_submissions.json")
-MAX_GEOCODE_PER_RUN = 200  # Respects Nominatim 1 req/sec; builds exact GPS over runs
+MAX_GEOCODE_ATTEMPTS = 60  # Hard cap (~75s max) so GitHub Actions finishes fast
 
 USER_AGENT = "TwensaNetMedicalDirectory/1.0 (+https://twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
@@ -42,7 +42,7 @@ OVERPASS_MIRRORS = [
 ]
 
 # ==============================================================================
-# 24 TUNISIAN GOVERNORATES (Slug, FR, AR, EN, Center Lat/Lng, Aliases)
+# 24 TUNISIAN GOVERNORATES
 # ==============================================================================
 GOVERNORATES = {
     "tunis": {"fr": "Tunis", "ar": "تونس", "en": "Tunis", "lat": 36.8065, "lng": 10.1815,
@@ -96,7 +96,7 @@ GOVERNORATES = {
 }
 
 # ==============================================================================
-# SPECIALTY NORMALIZATION (FR / AR / EN)
+# SPECIALTY NORMALIZATION
 # ==============================================================================
 SPECIALTIES = {
     "generaliste": {"fr": "Médecin Généraliste", "ar": "طبيب عام", "en": "General Practitioner", "kw": ["generaliste", "généraliste", "عام", "medecine generale", "general"]},
@@ -407,7 +407,7 @@ def fetch_ckan_datasets():
     return records
 
 # ==============================================================================
-# 3. DEDUPLICATE, MERGE & INCREMENTAL GEOCODE
+# 3. DEDUPLICATE, MERGE & INCREMENTAL GEOCODE (HARD-CAPPED)
 # ==============================================================================
 def merge_records(osm_recs, gov_recs, custom_recs):
     merged = {}
@@ -454,47 +454,50 @@ def geocode_missing(records):
         except Exception:
             cache = {}
 
-    geocoded_this_run = 0
+    attempts = 0
+    hits = 0
     for rec in records:
         if rec.get("lat") and rec.get("lng"):
             continue
-        q = clean_str(f"{rec['city']}, {GOVERNORATES[rec['gov']]['fr']}, Tunisia")
-        if rec.get("address") and len(rec["address"]) > 6:
-            q_exact = f"{rec['address']}, Tunisia"
-        else:
-            q_exact = q
+        gov_info = GOVERNORATES[rec["gov"]]
+        # Geocode by city/delegation first (high hit rate, shared across hundreds of doctors)
+        q_key = clean_str(f"{rec['city']}, {gov_info['fr']}, Tunisia")
 
-        if q_exact in cache:
-            rec["lat"], rec["lng"] = cache[q_exact]["lat"], cache[q_exact]["lng"]
-            rec["geo_exact"] = cache[q_exact].get("exact", False)
+        if q_key in cache:
+            rec["lat"] = cache[q_key]["lat"]
+            rec["lng"] = cache[q_key]["lng"]
+            rec["geo_exact"] = cache[q_key].get("exact", False)
             continue
 
-        if geocoded_this_run < MAX_GEOCODE_PER_RUN:
+        if attempts < MAX_GEOCODE_ATTEMPTS:
+            attempts += 1
             try:
                 time.sleep(1.05)
                 r = SESSION.get(
                     "https://nominatim.openstreetmap.org/search",
-                    params={"q": q_exact, "format": "json", "limit": 1, "countrycodes": "tn"},
-                    timeout=15,
+                    params={"q": q_key, "format": "json", "limit": 1, "countrycodes": "tn"},
+                    timeout=10,
                 )
                 if r.status_code == 200 and r.json():
                     hit = r.json()[0]
                     lat, lng = round(float(hit["lat"]), 6), round(float(hit["lon"]), 6)
-                    cache[q_exact] = {"lat": lat, "lng": lng, "exact": True}
+                    cache[q_key] = {"lat": lat, "lng": lng, "exact": True}
                     rec["lat"], rec["lng"], rec["geo_exact"] = lat, lng, True
-                    geocoded_this_run += 1
+                    hits += 1
                     continue
             except Exception:
                 pass
+            # Cache miss so we don't retry the same unresolvable locality
+            cache[q_key] = {"lat": gov_info["lat"], "lng": gov_info["lng"], "exact": False}
 
-        rec["lat"] = GOVERNORATES[rec["gov"]]["lat"]
-        rec["lng"] = GOVERNORATES[rec["gov"]]["lng"]
+        rec["lat"] = gov_info["lat"]
+        rec["lng"] = gov_info["lng"]
         rec["geo_exact"] = False
 
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(CACHE_FILE, "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False, separators=(",", ":"))
-    log.info(f"Geocoded {geocoded_this_run} new addresses. Cache size: {len(cache)}")
+    log.info(f"Geocoding done: {hits}/{attempts} hits. Cache size: {len(cache)}")
 
 # ==============================================================================
 # 4. EXPORT SHARDED MINIFIED JSON
