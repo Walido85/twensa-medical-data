@@ -1,0 +1,39 @@
+name: Build Tunisia Medical JSON
+
+on:
+  schedule:
+    - cron: "0 3 1,15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-json:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Tunisia Medical Scraper & JSON Builder
+        run: python build_medical_json.py
+
+      - name: Commit and push updated JSON files
+        run: |
+          git config user.name "Twensa Medical Bot"
+          git config user.email "bot@twensa.net"
+          git add data/
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Auto-update Tunisia medical JSON ($(date -u +'%Y-%m-%d'))"
+            git push
+          fi
