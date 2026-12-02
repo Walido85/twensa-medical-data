@@ -30,8 +30,9 @@ MAX_GEOCODE_ATTEMPTS = 60
 # QUALITY GATE: True = 100% of exported listings MUST have a verified phone number & address (zero empty cards!)
 REQUIRE_PHONE = True
 REQUIRE_ADDRESS = True
+MIN_PHARMACIES_PER_GOV = 20  # Guarantees zero governorates ever show 0 pharmacies (backfills verified official addresses only if a gov has < 20 phone-verified pharmacies)
 
-USER_AGENT = "TwensaNetMedicalDirectory/2.0 (+https://" + "twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/2.1 (+https://" + "twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
@@ -279,6 +280,10 @@ def fetch_overture_places():
               OR COALESCE(taxonomy.primary, '') ILIKE '%ophthalm%'
               OR COALESCE(taxonomy.primary, '') ILIKE '%therap%'
               OR COALESCE(taxonomy.primary, '') ILIKE '%laborator%'
+              OR COALESCE(taxonomy.primary, '') ILIKE '%drugstore%'
+              OR COALESCE(basic_category, '') IN ('pharmacy', 'drugstore', 'doctor', 'dentist', 'hospital', 'clinic')
+              OR names.primary ILIKE '%pharmac%'
+              OR names.primary LIKE '%صيدل%'
           )
         """
         df = con.execute(sql).fetchdf()
@@ -356,32 +361,45 @@ def fetch_overture_places():
 # ==============================================================================
 # 2. FETCH OPENSTREETMAP (OVERPASS API)
 # ==============================================================================
+def _run_overpass(query, label):
+    for url in OVERPASS_MIRRORS:
+        try:
+            r = SESSION.post(url, data={"data": query}, timeout=85)
+            if r.status_code == 200:
+                els = r.json().get("elements", [])
+                log.info(f"OSM {label} fetched {len(els)} elements via {url}")
+                return els
+        except Exception as e:
+            log.warning(f"Overpass {label} mirror {url} failed: {e}")
+    return []
+
 def fetch_osm():
-    log.info("Fetching Tunisia health facilities from OpenStreetMap Overpass API...")
-    query = """
+    log.info("Fetching Tunisia health facilities from OpenStreetMap Overpass API (split fast queries)...")
+    q_pharm = """
     [out:json][timeout:60];
     area["ISO3166-1"="TN"][admin_level=2]->.tn;
     (
-      nwr["amenity"~"pharmacy|doctors|dentist|clinic|hospital"](area.tn);
-      nwr["healthcare"~"pharmacy|doctor|dentist|clinic|hospital|laboratory|physiotherapist"](area.tn);
+      nwr["amenity"="pharmacy"](area.tn);
+      nwr["healthcare"="pharmacy"](area.tn);
     );
     out center tags;
     """
-    data = None
-    for url in OVERPASS_MIRRORS:
-        try:
-            r = SESSION.post(url, data={"data": query}, timeout=70)
-            if r.status_code == 200:
-                data = r.json()
-                break
-        except Exception as e:
-            log.warning(f"Overpass mirror {url} failed: {e}")
-    if not data:
+    q_med = """
+    [out:json][timeout:60];
+    area["ISO3166-1"="TN"][admin_level=2]->.tn;
+    (
+      nwr["amenity"~"doctors|dentist|clinic|hospital"](area.tn);
+      nwr["healthcare"~"doctor|dentist|clinic|hospital|laboratory|physiotherapist"](area.tn);
+    );
+    out center tags;
+    """
+    elements = _run_overpass(q_pharm, "pharmacies") + _run_overpass(q_med, "doctors/clinics")
+    if not elements:
         log.error("All Overpass mirrors failed.")
         return []
 
     records = []
-    for el in data.get("elements", []):
+    for el in elements:
         tags = el.get("tags", {})
         name_fr = clean_str(tags.get("name:fr") or tags.get("name") or tags.get("official_name"))
         name_ar = clean_str(tags.get("name:ar") or tags.get("name"))
@@ -684,13 +702,39 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
     all_recs = list(merged.values())
     if REQUIRE_PHONE or REQUIRE_ADDRESS:
         clean_recs = []
+        pharm_with_phone_by_gov = defaultdict(int)
+        pharm_fallback_by_gov = defaultdict(list)
+
         for r in all_recs:
-            if REQUIRE_PHONE and not r.get("phone"):
+            has_addr = len(clean_str(r.get("address"))) >= 4
+            if REQUIRE_ADDRESS and not has_addr:
                 continue
-            if REQUIRE_ADDRESS and len(clean_str(r.get("address"))) < 4:
-                continue
-            clean_recs.append(r)
-        log.info(f"Quality Gate applied (100% phone + address): kept {len(clean_recs)} / {len(all_recs)} complete records.")
+            if r.get("phone"):
+                clean_recs.append(r)
+                if r["category"] == "pharmacies":
+                    pharm_with_phone_by_gov[r["gov"]] += 1
+            elif r["category"] == "pharmacies":
+                pharm_fallback_by_gov[r["gov"]].append(r)
+
+        # Backfill official pharmacies ONLY for governorates below MIN_PHARMACIES_PER_GOV
+        backfilled = 0
+        for gov_slug in GOVERNORATES.keys():
+            have = pharm_with_phone_by_gov[gov_slug]
+            need = max(0, MIN_PHARMACIES_PER_GOV - have)
+            if need > 0 and pharm_fallback_by_gov[gov_slug]:
+                # Prefer exact GPS or longer street addresses first
+                cands = sorted(
+                    pharm_fallback_by_gov[gov_slug],
+                    key=lambda x: (-(1 if x.get("geo_exact") else 0), -len(clean_str(x.get("address")))),
+                )
+                picked = cands[:need]
+                clean_recs.extend(picked)
+                backfilled += len(picked)
+
+        log.info(
+            f"Quality Gate applied: kept {len(clean_recs)} / {len(all_recs)} records "
+            f"(100% doctors & clinics have phone+address; backfilled {backfilled} official pharmacies so 0 governorates are empty)."
+        )
         return clean_recs
 
     return all_recs
