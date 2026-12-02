@@ -23,9 +23,9 @@ log = logging.getLogger("twensa-med")
 DATA_DIR = "data"
 CACHE_FILE = os.path.join(DATA_DIR, "geocode_cache.json")
 CUSTOM_FILE = os.path.join(DATA_DIR, "custom_submissions.json")
-MAX_GEOCODE_ATTEMPTS = 60  # Hard cap (~75s max) so GitHub Actions finishes fast
+MAX_GEOCODE_ATTEMPTS = 60
 
-USER_AGENT = "TwensaNetMedicalDirectory/1.0 (+https://twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/1.1 (+https://twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
@@ -46,11 +46,11 @@ OVERPASS_MIRRORS = [
 # ==============================================================================
 GOVERNORATES = {
     "tunis": {"fr": "Tunis", "ar": "تونس", "en": "Tunis", "lat": 36.8065, "lng": 10.1815,
-              "aliases": ["tunis", "تونس", "marsa", "المرسى", "carthage", "قرطاج", "bardo", "باردو", "kram", "الكرم", "goulette", "حلق الوادي", "menzah", "المنزه", "lac", "البحيرة", "mutuelleville", "montplaisir", "centre urbain"]},
+              "aliases": ["tunis", "تونس", "marsa", "المرسى", "carthage", "قرطاج", "bardo", "باردو", "kram", "الكرم", "goulette", "حلق الوادي", "menzah", "المنزه", "lac", "البحيرة", "mutuelleville", "montplaisir", "centre urbain", "el khadra", "belvedere"]},
     "ariana": {"fr": "Ariana", "ar": "أريانة", "en": "Ariana", "lat": 36.8625, "lng": 10.1956,
                "aliases": ["ariana", "أريانة", "اريانة", "ennasr", "النصر", "soukra", "سكرة", "raoued", "رواد", "mnihla", "المنيهلة", "kalaat el andalous", "borj louzir", "ghazela"]},
     "ben-arous": {"fr": "Ben Arous", "ar": "بن عروس", "en": "Ben Arous", "lat": 36.7531, "lng": 10.2189,
-                  "aliases": ["ben arous", "بن عروس", "megrine", "مقرين", "rades", "رادس", "ezzahra", "الزهراء", "hammam lif", "حمام الأنف", "mourouj", "المروج", "bou mhel", "بومهل", "fouchana", "فوشانة", "mhamdia", "المحمدية"]},
+                  "aliases": ["ben arous", "بن عروس", "megrine", "مقرين", "rades", "رادس", "ezzahra", "الزهراء", "hammam lif", "حمام الأنف", "mourouj", "المروج", "bou mhel", "بومهل", "fouchana", "فوشانة", "mhamdia", "المحمدية", "mornag"]},
     "manouba": {"fr": "Manouba", "ar": "منوبة", "en": "Manouba", "lat": 36.8080, "lng": 10.0972,
                 "aliases": ["manouba", "منوبة", "denden", "الدندان", "oued ellil", "وادي الليل", "douar hicher", "دوار هيشر", "tebourba", "طبربة", "mornaguia", "المرناقية", "jedaida", "الجديدة"]},
     "nabeul": {"fr": "Nabeul", "ar": "نابل", "en": "Nabeul", "lat": 36.4561, "lng": 10.7376,
@@ -74,7 +74,7 @@ GOVERNORATES = {
     "mahdia": {"fr": "Mahdia", "ar": "المهدية", "en": "Mahdia", "lat": 35.5047, "lng": 11.0622,
                "aliases": ["mahdia", "المهدية", "ksour essef", "قصور الساف", "el jem", "الجم", "chebba", "الشابة", "souassi", "السواسي", "bou merdes", "بومرداس", "hebira", "هبيرة", "melloulech", "ملولش", "ouled chamekh", "أولاد شامخ"]},
     "sfax": {"fr": "Sfax", "ar": "صفاقس", "en": "Sfax", "lat": 34.7406, "lng": 10.7603,
-             "aliases": ["sfax", "صفاقس", "sakiet ezzit", "ساقية الزيت", "sakiet eddaier", "ساقية الداير", "thyna", "طينة", "el ain", "العين", "gremda", "قرمدة", "mahrès", "المحرس", "skhira", "الصخيرة", "kerkennah", "قرقنة", "jebeniana", "جبنيانة"]},
+             "aliases": ["sfax", "صفاقس", "sakiet ezzit", "ساقية الزيت", "sakiet eddaier", "ساقية الداير", "thyna", "طينة", "el ain", "العين", "gremda", "قرمدة", "mahres", "المحرس", "skhira", "الصخيرة", "kerkennah", "قرقنة", "jebeniana", "جبنيانة"]},
     "kairouan": {"fr": "Kairouan", "ar": "القيروان", "en": "Kairouan", "lat": 35.6781, "lng": 10.0963,
                  "aliases": ["kairouan", "القيروان", "sbikha", "السبيخة", "haffouz", "حفوز", "bou hajla", "بوحجلة", "oueslatia", "الوسلاتية", "hajeb el ayoun", "حاجب العيون", "nasrallah", "نصر الله", "chebika"]},
     "kasserine": {"fr": "Kasserine", "ar": "القصرين", "en": "Kasserine", "lat": 35.1676, "lng": 8.8365,
@@ -95,9 +95,6 @@ GOVERNORATES = {
                "aliases": ["kebili", "kébili", "قبلي", "douz", "دوز", "souk lahad", "سوق الأحد", "el faouar", "الفوار", "el golaa"]},
 }
 
-# ==============================================================================
-# SPECIALTY NORMALIZATION
-# ==============================================================================
 SPECIALTIES = {
     "generaliste": {"fr": "Médecin Généraliste", "ar": "طبيب عام", "en": "General Practitioner", "kw": ["generaliste", "généraliste", "عام", "medecine generale", "general"]},
     "cardiologue": {"fr": "Cardiologue", "ar": "طبيب قلب", "en": "Cardiologist", "kw": ["cardio", "قلب", "coeur"]},
@@ -130,34 +127,55 @@ SPECIALTIES = {
 def clean_str(val):
     if val is None or (isinstance(val, float) and pd.isna(val)):
         return ""
-    return re.sub(r"\s+", " ", str(val)).strip()
+    s = re.sub(r"```.*$", "", str(val))
+    s = re.sub(r"\[span_\d+\]\([^)]+\)", "", s)
+    return re.sub(r"\s+", " ", s).strip()
 
 def norm_key(text):
     t = unidecode(clean_str(text)).lower()
-    t = re.sub(r"\b(dr|docteur|doc|pharmacie|officine|cabinet|medical|clinique)\b", "", t)
+    t = re.sub(r"\b(dr|docteur|doc|pharmacie|officine|cabinet|medical|clinique|ep|epouse|mme|mr)\b", "", t)
     t = re.sub(r"[^a-z0-9]", "", t)
     return t
+
+def sorted_name_tokens(text):
+    t = unidecode(clean_str(text)).lower()
+    t = re.sub(r"\b(dr|docteur|doc|pharmacie|officine|cabinet|medical|clinique|ep|epouse|mme|mr)\b", "", t)
+    toks = sorted(w for w in re.findall(r"[a-z]+", t) if len(w) > 1)
+    return "".join(toks)
 
 def clean_phone(raw):
     s = clean_str(raw)
     if not s:
         return ""
-    first = re.split(r"[/;,\n]", s)[0]
-    digits = re.sub(r"\D", "", first)
-    if digits.startswith("00216"):
-        digits = digits[5:]
-    elif digits.startswith("216") and len(digits) == 11:
-        digits = digits[3:]
-    if len(digits) == 8:
-        return f"+216{digits}"
-    return f"+{digits}" if len(digits) >= 8 else ""
+    # Find Tunisian 8-digit phone numbers (starting with 2, 3, 4, 5, 7, 9)
+    m = re.search(r"(?:(?:\+|00)216[\s.\-]*)?([234579]\d(?:[\s.\-]?\d){6})", s)
+    if m:
+        digits = re.sub(r"\D", "", m.group(1))
+        if len(digits) == 8:
+            return f"+216{digits}"
+    return ""
 
-def detect_governorate(text, lat=None, lng=None):
-    blob = f" {clean_str(text).lower()} {unidecode(clean_str(text)).lower()} "
-    for slug, info in GOVERNORATES.items():
-        for alias in info["aliases"]:
-            if alias in blob:
-                return slug
+def detect_governorate(primary_text, secondary_text="", lat=None, lng=None):
+    # Check non-Tunis governorates first so "Avenue de Tunis, Sfax" always matches Sfax
+    ordered_govs = [k for k in GOVERNORATES.keys() if k != "tunis"] + ["tunis"]
+
+    for chunk in (primary_text, secondary_text):
+        c = clean_str(chunk)
+        if not c:
+            continue
+        # Remove country name "Tunisie"/"Tunisia" and street "route/avenue de tunis" before matching
+        c_lat = unidecode(c).lower()
+        c_lat = re.sub(r"\b(tunisie|tunisia|avenue de tunis|route de tunis|rue de tunis)\b", " ", c_lat)
+        c_ar = c.lower()
+        for slug in ordered_govs:
+            for alias in GOVERNORATES[slug]["aliases"]:
+                if re.search(r"[\u0600-\u06FF]", alias):
+                    if alias in c_ar:
+                        return slug
+                else:
+                    if re.search(r"\b" + re.escape(alias) + r"\b", c_lat):
+                        return slug
+
     if lat and lng:
         best_slug, best_dist = "tunis", 999999
         for slug, info in GOVERNORATES.items():
@@ -175,10 +193,12 @@ def detect_specialty(raw_spec, raw_type=""):
     return "generaliste"
 
 def detect_shift(text, hours=""):
-    blob = f"{clean_str(text).lower()} {unidecode(clean_str(text)).lower()} {clean_str(hours).lower()}"
-    if any(w in blob for w in ["nuit", "night", "ليل", "19:30", "20:00", "24/7"]):
+    t_blob = f"{clean_str(text).lower()} {unidecode(clean_str(text)).lower()}"
+    h_blob = clean_str(hours).lower()
+    # Explicit night keywords in name/category OR evening opening time (19:30-/20:00-/24/7)
+    if any(w in t_blob for w in ["nuit", "night", "ليل"]) or re.search(r"(19:30|20:00)\s*[-–]|24/7", h_blob):
         return "night"
-    if any(w in blob for w in ["garde", "مناوب", "permanence"]):
+    if any(w in t_blob for w in ["garde", "مناوب", "permanence"]):
         return "garde"
     return "day"
 
@@ -220,10 +240,8 @@ def fetch_osm():
         name_ar = clean_str(tags.get("name:ar") or tags.get("name"))
         if not name_fr and not name_ar:
             continue
-        if not name_fr:
-            name_fr = name_ar
-        if not name_ar:
-            name_ar = name_fr
+        name_fr = name_fr or name_ar
+        name_ar = name_ar or name_fr
 
         lat = el.get("lat") or el.get("center", {}).get("lat")
         lng = el.get("lon") or el.get("center", {}).get("lon")
@@ -235,8 +253,7 @@ def fetch_osm():
         spec_raw = tags.get("healthcare:speciality") or tags.get("speciality") or healthcare or amenity
 
         if amenity == "pharmacy" or healthcare == "pharmacy":
-            category = "pharmacies"
-            spec_slug = "pharmacie"
+            category, spec_slug = "pharmacies", "pharmacie"
         elif amenity in ("hospital", "clinic") or healthcare in ("hospital", "clinic", "laboratory"):
             category = "clinics"
             spec_slug = "biologiste" if healthcare == "laboratory" else "clinique"
@@ -244,15 +261,9 @@ def fetch_osm():
             category = "doctors"
             spec_slug = detect_specialty(f"{spec_raw} {name_fr} {name_ar}", amenity)
 
-        addr_parts = [
-            tags.get("addr:street", ""),
-            tags.get("addr:suburb", ""),
-            tags.get("addr:city", ""),
-            tags.get("addr:state", ""),
-            tags.get("addr:postcode", ""),
-        ]
+        addr_parts = [tags.get("addr:street", ""), tags.get("addr:suburb", ""), tags.get("addr:city", ""), tags.get("addr:state", "")]
         address = ", ".join([clean_str(p) for p in addr_parts if clean_str(p)])
-        gov = detect_governorate(f"{address} {name_fr} {name_ar}", lat, lng)
+        gov = detect_governorate(f"{tags.get('addr:state', '')} {tags.get('addr:city', '')}", address, float(lat), float(lng))
         hours = clean_str(tags.get("opening_hours", ""))
         phone = clean_phone(tags.get("phone") or tags.get("contact:phone") or tags.get("mobile"))
         whatsapp = clean_phone(tags.get("contact:whatsapp"))
@@ -279,25 +290,66 @@ def fetch_osm():
     return records
 
 # ==============================================================================
-# 2. FETCH TUNISIAN GOVERNMENT OPEN DATA (CKAN API on catalog.data.gov.tn)
+# 2. RESILIENT PARSER FOR TUNISIAN GOVERNMENT OPEN DATA (INCLUDING MALFORMED .XML)
 # ==============================================================================
 def read_tabular_bytes(content, url, fmt=""):
     url_l = url.lower()
     fmt_l = fmt.lower()
-    if url_l.endswith(".xlsx") or fmt_l == "xlsx":
-        return pd.read_excel(io.BytesIO(content), engine="openpyxl")
-    if url_l.endswith(".xls") or fmt_l == "xls":
-        return pd.read_excel(io.BytesIO(content), engine="xlrd")
-    if url_l.endswith(".xml") or fmt_l == "xml":
-        return pd.read_xml(io.BytesIO(content))
+    raw = content.lstrip(b"\xef\xbb\xbf\r\n\t ")
+
+    # 1. Excel formats (check magic bytes too, not just extension)
+    if raw.startswith(b"PK\x03\x04") or url_l.endswith(".xlsx") or fmt_l == "xlsx":
+        try:
+            return pd.read_excel(io.BytesIO(content), engine="openpyxl")
+        except Exception:
+            pass
+    if raw.startswith(b"\xd0\xcf\x11\xe0") or url_l.endswith(".xls") or fmt_l == "xls":
+        try:
+            return pd.read_excel(io.BytesIO(content), engine="xlrd")
+        except Exception:
+            pass
+
+    # 2. Real XML (only if starts with '<')
+    if raw.startswith(b"<"):
+        try:
+            return pd.read_xml(io.BytesIO(raw))
+        except Exception:
+            pass
+        try:
+            tables = pd.read_html(io.BytesIO(raw))
+            if tables:
+                return tables[0]
+        except Exception:
+            pass
+
+    # 3. CSV / TSV / Semicolon-delimited (even if filename ends in .xml!)
     for enc in ("utf-8-sig", "utf-8", "cp1256", "latin1"):
-        for sep in (";", ",", "\t"):
+        for sep in (";", "\t", ",", "|"):
             try:
                 df = pd.read_csv(io.BytesIO(content), encoding=enc, sep=sep, on_bad_lines="skip", low_memory=False)
-                if len(df.columns) >= 2:
+                if len(df.columns) >= 2 and len(df) > 5:
                     return df
             except Exception:
                 continue
+
+    # 4. Raw line fallback for fixed-width / space-delimited government files (e.g. "74406601 SMAOUI SAMIR ...")
+    for enc in ("utf-8-sig", "cp1256", "latin1"):
+        try:
+            text = content.decode(enc, errors="ignore")
+            rows = []
+            for line in text.splitlines():
+                m = re.search(r"\b([234579]\d{7})\b", line)
+                if not m:
+                    continue
+                phone = m.group(1)
+                rest = clean_str(line.replace(phone, " "))
+                if len(rest) >= 4:
+                    rows.append({"nom": rest, "tel": phone, "adresse": rest})
+            if len(rows) > 10:
+                log.info(f"  Raw-line phone parser recovered {len(rows)} rows with phone numbers!")
+                return pd.DataFrame(rows)
+        except Exception:
+            continue
     return None
 
 def pick_col(cols, candidates):
@@ -311,7 +363,7 @@ def pick_col(cols, candidates):
 def fetch_ckan_datasets():
     records = []
     for label, pkg_id in CKAN_DATASETS.items():
-        api_url = f"https://catalog.data.gov.tn/api/3/action/package_show?id={pkg_id}"
+        api_url = f"[https://catalog.data.gov.tn/api/3/action/package_show?id=](https://catalog.data.gov.tn/api/3/action/package_show?id=){pkg_id}"
         log.info(f"Querying CKAN dataset: {label} ({pkg_id})")
         try:
             r = SESSION.get(api_url, timeout=45, verify=False)
@@ -324,7 +376,7 @@ def fetch_ckan_datasets():
         for res in pkg.get("resources", []):
             res_url = res.get("url", "")
             fmt = (res.get("format") or "").lower()
-            if not res_url or fmt not in ("csv", "xlsx", "xls", "xml", ""):
+            if not res_url or fmt not in ("csv", "xlsx", "xls", "xml", "txt", ""):
                 continue
             if "stat" in res_url.lower():
                 continue
@@ -334,25 +386,28 @@ def fetch_ckan_datasets():
                 resp.raise_for_status()
                 df = read_tabular_bytes(resp.content, res_url, fmt)
                 if df is None or df.empty:
+                    log.warning(f"  Empty or unreadable dataframe from {res_url}")
                     continue
             except Exception as e:
                 log.warning(f"  Failed reading {res_url}: {e}")
                 continue
 
             cols = list(df.columns)
+            log.info(f"  Columns in {label}: {cols[:12]}")
             c_name = pick_col(cols, ["nom", "officine", "raison", "prestataire", "medecin", "libelle", "name"])
             c_prenom = pick_col(cols, ["prenom", "prénom"])
             c_spec = pick_col(cols, ["specialit", "spécialit", "discipline"])
-            c_cat = pick_col(cols, ["categor", "catégor", "type"])
+            c_cat = pick_col(cols, ["categor", "catégor", "type", "garde", "horaire"])
             c_gov = pick_col(cols, ["gouvernorat", "gov", "region", "wilaya"])
             c_city = pick_col(cols, ["localit", "delegation", "commune", "ville", "cite"])
             c_addr = pick_col(cols, ["adress", "rue", "avenue", "lieu"])
-            c_phone = pick_col(cols, ["tel", "phone", "gsm", "mobile", "fixe"])
+            c_phone = pick_col(cols, ["tel", "phone", "gsm", "mobile", "fixe", "num"])
 
             if not c_name:
                 continue
 
             count = 0
+            with_phone = 0
             for _, row in df.iterrows():
                 name = clean_str(row.get(c_name))
                 if c_prenom and clean_str(row.get(c_prenom)) and clean_str(row.get(c_prenom)) not in name:
@@ -366,22 +421,24 @@ def fetch_ckan_datasets():
                 city_raw = clean_str(row.get(c_city)) if c_city else ""
                 addr_raw = clean_str(row.get(c_addr)) if c_addr else ""
                 phone_raw = clean_phone(row.get(c_phone)) if c_phone else ""
+                # Fallback: check if phone is embedded in address/row text
+                if not phone_raw and addr_raw:
+                    phone_raw = clean_phone(addr_raw)
+                if phone_raw:
+                    with_phone += 1
 
                 blob = f"{label} {cat_raw} {spec_raw} {name}".lower()
                 if "officine" in blob or "pharmac" in blob:
-                    category = "pharmacies"
-                    spec_slug = "pharmacie"
+                    category, spec_slug = "pharmacies", "pharmacie"
                 elif any(k in blob for k in ("clinique", "hopital", "hôpital", "polyclinique", "centre de")):
-                    category = "clinics"
-                    spec_slug = "clinique"
+                    category, spec_slug = "clinics", "clinique"
                 elif "labo" in blob or "biolog" in blob:
-                    category = "clinics"
-                    spec_slug = "biologiste"
+                    category, spec_slug = "clinics", "biologiste"
                 else:
                     category = "doctors"
                     spec_slug = detect_specialty(f"{spec_raw} {cat_raw}", label)
 
-                gov = detect_governorate(f"{gov_raw} {city_raw} {addr_raw}")
+                gov = detect_governorate(f"{gov_raw} {city_raw}", addr_raw)
                 full_addr = ", ".join(p for p in [addr_raw, city_raw, GOVERNORATES[gov]["fr"]] if p)
 
                 records.append({
@@ -403,19 +460,20 @@ def fetch_ckan_datasets():
                     "source": label,
                 })
                 count += 1
-            log.info(f"  Parsed {count} rows from {label}")
+            log.info(f"  Parsed {count} rows from {label} ({with_phone} with phone numbers)")
     return records
 
 # ==============================================================================
-# 3. DEDUPLICATE, MERGE & INCREMENTAL GEOCODE (HARD-CAPPED)
+# 3. SMART MERGE (Matches "SAMIR SMAOUI" == "SMAOUI SAMIR" to Copy Phone Numbers!)
 # ==============================================================================
 def merge_records(osm_recs, gov_recs, custom_recs):
     merged = {}
 
     def ingest(rec, priority=False):
-        key = f"{rec['category']}:{rec['gov']}:{norm_key(rec['name_fr'])}"
-        if not norm_key(rec["name_fr"]):
+        tok_key = sorted_name_tokens(rec["name_fr"])
+        if not tok_key:
             return
+        key = f"{rec['category']}:{rec['gov']}:{tok_key}"
         if key not in merged:
             merged[key] = rec
             return
@@ -424,9 +482,7 @@ def merge_records(osm_recs, gov_recs, custom_recs):
             if (priority or not existing.get(field)) and rec.get(field):
                 existing[field] = rec[field]
         if rec.get("geo_exact") and (priority or not existing.get("geo_exact")):
-            existing["lat"] = rec["lat"]
-            existing["lng"] = rec["lng"]
-            existing["geo_exact"] = True
+            existing["lat"], existing["lng"], existing["geo_exact"] = rec["lat"], rec["lng"], True
         if rec.get("cnam"):
             existing["cnam"] = True
         if rec.get("specialty") != "generaliste" and existing.get("specialty") == "generaliste":
@@ -454,18 +510,15 @@ def geocode_missing(records):
         except Exception:
             cache = {}
 
-    attempts = 0
-    hits = 0
+    attempts, hits = 0, 0
     for rec in records:
         if rec.get("lat") and rec.get("lng"):
             continue
         gov_info = GOVERNORATES[rec["gov"]]
-        # Geocode by city/delegation first (high hit rate, shared across hundreds of doctors)
         q_key = clean_str(f"{rec['city']}, {gov_info['fr']}, Tunisia")
 
         if q_key in cache:
-            rec["lat"] = cache[q_key]["lat"]
-            rec["lng"] = cache[q_key]["lng"]
+            rec["lat"], rec["lng"] = cache[q_key]["lat"], cache[q_key]["lng"]
             rec["geo_exact"] = cache[q_key].get("exact", False)
             continue
 
@@ -474,7 +527,7 @@ def geocode_missing(records):
             try:
                 time.sleep(1.05)
                 r = SESSION.get(
-                    "https://nominatim.openstreetmap.org/search",
+                    "[https://nominatim.openstreetmap.org/search](https://nominatim.openstreetmap.org/search)",
                     params={"q": q_key, "format": "json", "limit": 1, "countrycodes": "tn"},
                     timeout=10,
                 )
@@ -487,12 +540,9 @@ def geocode_missing(records):
                     continue
             except Exception:
                 pass
-            # Cache miss so we don't retry the same unresolvable locality
             cache[q_key] = {"lat": gov_info["lat"], "lng": gov_info["lng"], "exact": False}
 
-        rec["lat"] = gov_info["lat"]
-        rec["lng"] = gov_info["lng"]
-        rec["geo_exact"] = False
+        rec["lat"], rec["lng"], rec["geo_exact"] = gov_info["lat"], gov_info["lng"], False
 
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(CACHE_FILE, "w", encoding="utf-8") as f:
@@ -505,11 +555,13 @@ def geocode_missing(records):
 def export_shards(records):
     buckets = defaultdict(lambda: defaultdict(list))
     counts = defaultdict(lambda: defaultdict(int))
+    phone_counts = defaultdict(int)
 
     for rec in records:
-        cat = rec["category"]
-        gov = rec["gov"]
+        cat, gov = rec["category"], rec["gov"]
         spec_meta = SPECIALTIES.get(rec["specialty"], SPECIALTIES["generaliste"])
+        if rec["phone"]:
+            phone_counts[cat] += 1
 
         item = {
             "id": make_id(cat, gov, rec["name_fr"]),
@@ -539,44 +591,32 @@ def export_shards(records):
         cat_dir = os.path.join(DATA_DIR, cat)
         os.makedirs(cat_dir, exist_ok=True)
         for gov in GOVERNORATES.keys():
-            items = sorted(buckets[cat][gov], key=lambda x: (-x["ver"], -x["geo"], x["n_fr"]))
-            out_path = os.path.join(cat_dir, f"{gov}.json")
-            with open(out_path, "w", encoding="utf-8") as f:
+            items = sorted(buckets[cat][gov], key=lambda x: (-x["ver"], -(1 if x["tel"] else 0), -x["geo"], x["n_fr"]))
+            with open(os.path.join(cat_dir, f"{gov}.json"), "w", encoding="utf-8") as f:
                 json.dump(items, f, ensure_ascii=False, separators=(",", ":"))
 
     meta = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "totals": {cat: sum(counts[cat].values()) for cat in ("doctors", "pharmacies", "clinics")},
+        "with_phone": dict(phone_counts),
         "governorates": {
             slug: {
-                "fr": g["fr"],
-                "ar": g["ar"],
-                "en": g["en"],
-                "lat": g["lat"],
-                "lng": g["lng"],
-                "counts": {
-                    "doctors": counts["doctors"][slug],
-                    "pharmacies": counts["pharmacies"][slug],
-                    "clinics": counts["clinics"][slug],
-                },
+                "fr": g["fr"], "ar": g["ar"], "en": g["en"], "lat": g["lat"], "lng": g["lng"],
+                "counts": {"doctors": counts["doctors"][slug], "pharmacies": counts["pharmacies"][slug], "clinics": counts["clinics"][slug]},
             }
             for slug, g in GOVERNORATES.items()
         },
-        "specialties": {
-            slug: {"fr": s["fr"], "ar": s["ar"], "en": s["en"]}
-            for slug, s in SPECIALTIES.items()
-        },
+        "specialties": {slug: {"fr": s["fr"], "ar": s["ar"], "en": s["en"]} for slug, s in SPECIALTIES.items()},
     }
     with open(os.path.join(DATA_DIR, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
-    log.info(f"Export complete! Totals: {meta['totals']}")
+    log.info(f"Export complete! Totals: {meta['totals']} | With phones: {meta['with_phone']}")
 
 def main():
     custom_recs = []
     if os.path.exists(CUSTOM_FILE):
         with open(CUSTOM_FILE, "r", encoding="utf-8") as f:
             custom_recs = json.load(f)
-
     osm_recs = fetch_osm()
     gov_recs = fetch_ckan_datasets()
     merged = merge_records(osm_recs, gov_recs, custom_recs)
