@@ -8,8 +8,11 @@ import logging
 from datetime import datetime, timezone
 from collections import defaultdict
 import requests
+import urllib3
 import pandas as pd
 from unidecode import unidecode
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("twensa-med")
@@ -139,7 +142,6 @@ def clean_phone(raw):
     s = clean_str(raw)
     if not s:
         return ""
-    # Take first number if multiple separated by / or ; or ,
     first = re.split(r"[/;,\n]", s)[0]
     digits = re.sub(r"\D", "", first)
     if digits.startswith("00216"):
@@ -156,7 +158,6 @@ def detect_governorate(text, lat=None, lng=None):
         for alias in info["aliases"]:
             if alias in blob:
                 return slug
-    # Nearest governorate fallback if GPS coordinates exist
     if lat and lng:
         best_slug, best_dist = "tunis", 999999
         for slug, info in GOVERNORATES.items():
@@ -280,13 +281,15 @@ def fetch_osm():
 # ==============================================================================
 # 2. FETCH TUNISIAN GOVERNMENT OPEN DATA (CKAN API on catalog.data.gov.tn)
 # ==============================================================================
-def read_tabular_bytes(content, url):
+def read_tabular_bytes(content, url, fmt=""):
     url_l = url.lower()
-    if url_l.endswith((".xlsx", ".xls")):
-        return pd.read_excel(io.BytesIO(content))
-    if url_l.endswith(".xml"):
+    fmt_l = fmt.lower()
+    if url_l.endswith(".xlsx") or fmt_l == "xlsx":
+        return pd.read_excel(io.BytesIO(content), engine="openpyxl")
+    if url_l.endswith(".xls") or fmt_l == "xls":
+        return pd.read_excel(io.BytesIO(content), engine="xlrd")
+    if url_l.endswith(".xml") or fmt_l == "xml":
         return pd.read_xml(io.BytesIO(content))
-    # Try CSV with common Tunisian encodings & delimiters
     for enc in ("utf-8-sig", "utf-8", "cp1256", "latin1"):
         for sep in (";", ",", "\t"):
             try:
@@ -311,7 +314,7 @@ def fetch_ckan_datasets():
         api_url = f"https://catalog.data.gov.tn/api/3/action/package_show?id={pkg_id}"
         log.info(f"Querying CKAN dataset: {label} ({pkg_id})")
         try:
-            r = SESSION.get(api_url, timeout=45)
+            r = SESSION.get(api_url, timeout=45, verify=False)
             r.raise_for_status()
             pkg = r.json().get("result", {})
         except Exception as e:
@@ -323,13 +326,13 @@ def fetch_ckan_datasets():
             fmt = (res.get("format") or "").lower()
             if not res_url or fmt not in ("csv", "xlsx", "xls", "xml", ""):
                 continue
-            if "stat" in res_url.lower():  # Skip summary statistics CSVs
+            if "stat" in res_url.lower():
                 continue
             try:
                 log.info(f"  Downloading {res_url}")
-                resp = SESSION.get(res_url, timeout=90)
+                resp = SESSION.get(res_url, timeout=90, verify=False)
                 resp.raise_for_status()
-                df = read_tabular_bytes(resp.content, res_url)
+                df = read_tabular_bytes(resp.content, res_url, fmt)
                 if df is None or df.empty:
                     continue
             except Exception as e:
@@ -417,7 +420,6 @@ def merge_records(osm_recs, gov_recs, custom_recs):
             merged[key] = rec
             return
         existing = merged[key]
-        # Enrich missing fields from the new record
         for field in ("phone", "whatsapp", "address", "hours", "city"):
             if (priority or not existing.get(field)) and rec.get(field):
                 existing[field] = rec[field]
@@ -429,7 +431,6 @@ def merge_records(osm_recs, gov_recs, custom_recs):
             existing["cnam"] = True
         if rec.get("specialty") != "generaliste" and existing.get("specialty") == "generaliste":
             existing["specialty"] = rec["specialty"]
-        # Prefer Arabic name if one contains Arabic script
         if re.search(r"[\u0600-\u06FF]", rec.get("name_ar", "")) and not re.search(r"[\u0600-\u06FF]", existing.get("name_ar", "")):
             existing["name_ar"] = rec["name_ar"]
         if priority:
@@ -470,7 +471,7 @@ def geocode_missing(records):
 
         if geocoded_this_run < MAX_GEOCODE_PER_RUN:
             try:
-                time.sleep(1.05)  # Nominatim fair-use rate limit
+                time.sleep(1.05)
                 r = SESSION.get(
                     "https://nominatim.openstreetmap.org/search",
                     params={"q": q_exact, "format": "json", "limit": 1, "countrycodes": "tn"},
@@ -486,7 +487,6 @@ def geocode_missing(records):
             except Exception:
                 pass
 
-        # Instant fallback to governorate centroid so every item maps cleanly
         rec["lat"] = GOVERNORATES[rec["gov"]]["lat"]
         rec["lng"] = GOVERNORATES[rec["gov"]]["lng"]
         rec["geo_exact"] = False
