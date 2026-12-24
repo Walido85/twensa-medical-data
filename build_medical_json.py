@@ -22,19 +22,19 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 log = logging.getLogger("twensa-med")
 
 # ==============================================================================
-# CONFIGURATION
+# CONFIGURATION (v3.0 — Med.tn-grade Data Hygiene, Accurate Classification & SEO)
 # ==============================================================================
 DATA_DIR = "data"
 CACHE_FILE = os.path.join(DATA_DIR, "geocode_cache.json")
 CUSTOM_FILE = os.path.join(DATA_DIR, "custom_submissions.json")
 MAX_GEOCODE_ATTEMPTS = 60
 
-# QUALITY GATE: True = 100% of exported listings MUST have a verified phone number & address (zero empty cards!)
+# QUALITY GATE: 100% of exported doctors & clinics MUST have verified phone & address.
 REQUIRE_PHONE = True
 REQUIRE_ADDRESS = True
-MIN_PHARMACIES_PER_GOV = 20  # Guarantees zero governorates ever show 0 pharmacies (backfills verified official addresses only if a gov has < 20 phone-verified pharmacies)
+MIN_PHARMACIES_PER_GOV = 20
 
-USER_AGENT = "TwensaNetMedicalDirectory/2.2 (+https://" + "twensa.net; contact@twensa.net)"
+USER_AGENT = "TwensaNetMedicalDirectory/3.0 (+https://" + "twensa.net; contact@twensa.net)"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": USER_AGENT})
 
@@ -49,8 +49,35 @@ CKAN_DATASETS = {
 }
 
 GEOFABRIK_PBF_URL = "https://" + "download.geofabrik.de/africa/tunisia-latest.osm.pbf"
-
 NOMINATIM_URL = "https://" + "nominatim.openstreetmap.org/search"
+
+# ==============================================================================
+# NON-MEDICAL / JUNK FILTERS (Applied after unidecode + Arabic checks)
+# ==============================================================================
+EXCLUDED_LATIN_KEYWORDS = (
+    "veterin", "vet ", "vet.", "animal", "pet_", "pet ", "petshop",
+    "gym", "fitness", "spa", "massage", "hammam", "salon", "coiff",
+    "esthetiq", "beauty", "beaute", "optician", "opticien", "optique",
+    "optic ", "lunett", "parapharmac", "cosmetiq", "herborist", "barber",
+    "tattoo", "piercing", "onglerie", "manucur", "epilation", "maquillage",
+    "audioprothes", "prothesiste dentaire", "materiel medical",
+)
+EXCLUDED_ARABIC_KEYWORDS = (
+    "بيطري", "بيطرية", "البيطري", "حيوان", "نظارات", "نظاراتي",
+    "تجميل", "حلاقة", "شبه صيدل", "مستلزمات طبية",
+)
+JUNK_EXACT_NAMES = {
+    "xxx", "xxxx", "test", "null", "none", "n/a", "na", "inconnu",
+    "sans nom", "unknown", "unnamed", "a", "aa", "aaa", "0", "000",
+}
+GENERIC_NAMES = {
+    "hopital", "hospital", "clinique", "clinic", "pharmacie", "pharmacy",
+    "pharmacie de nuit", "pharmacie de jour", "pharmacie de garde",
+    "cabinet medical", "cabinet dentaire", "laboratoire", "polyclinique",
+    "مستشفى", "مصحة", "صيدلية", "صيدلية الليل", "عيادة",
+}
+ACRONYMS_UPPER = {"CNAM", "CNSS", "CHU", "ORL", "IRM", "EPS", "CSB", "PMR", "SA", "SARL", "II", "III", "IV", "TN"}
+LOWERCASE_PARTICLES = {"de", "du", "des", "la", "le", "les", "et", "en", "au", "aux", "a", "à"}
 
 # ==============================================================================
 # 24 TUNISIAN GOVERNORATES
@@ -101,16 +128,16 @@ GOVERNORATES = {
     "gafsa": {"fr": "Gafsa", "ar": "قفصة", "en": "Gafsa", "lat": 34.4250, "lng": 8.7842,
               "aliases": ["gafsa", "قفصة", "metlaoui", "المتلوي", "redeyef", "الرديف", "moulares", "أم العرائس", "el ksar", "القصر", "el guettar", "القطار", "mdhilla", "المظيلة"]},
     "tozeur": {"fr": "Tozeur", "ar": "توزر", "en": "Tozeur", "lat": 33.9197, "lng": 8.1335,
-               "aliases": ["tozeur", "توزر", "nefta", "نفطة", "degache", "دقاش", "tamerza", "تمغزة", "hazoua", "حزوة"]},
+               "aliases": ["tozeur", "توزر", "nefta", "نفطة", "degache", "دقاش", "deguach", "degueche", "tamerza", "تمغزة", "hazoua", "حزوة"]},
     "kebili": {"fr": "Kébili", "ar": "قبلي", "en": "Kebili", "lat": 33.7044, "lng": 8.9690,
                "aliases": ["kebili", "kébili", "قبلي", "douz", "دوز", "souk lahad", "سوق الأحد", "el faouar", "الفوار", "el golaa"]},
 }
 
 SPECIALTIES = {
     "generaliste": {"fr": "Médecin Généraliste", "ar": "طبيب عام", "en": "General Practitioner", "kw": ["generaliste", "généraliste", "عام", "medecine generale", "general_practitioner", "family_practice", "physician"]},
-    "cardiologue": {"fr": "Cardiologue", "ar": "طبيب قلب", "en": "Cardiologist", "kw": ["cardio", "قلب", "coeur", "heart"]},
+    "cardiologue": {"fr": "Cardiologue", "ar": "طبيب قلب", "en": "Cardiologist", "kw": ["cardio", "قلب", "القلب", "coeur", "heart"]},
     "dentiste": {"fr": "Dentiste", "ar": "طبيب أسنان", "en": "Dentist", "kw": ["dentist", "dentaire", "dental", "orthodont", "اسنان", "أسنان", "stomatolog"]},
-    "pediatre": {"fr": "Pédiatre", "ar": "طبيب أطفال", "en": "Pediatrician", "kw": ["pediatr", "pédiatr", "أطفال", "اطفال"]},
+    "pediatre": {"fr": "Pédiatre", "ar": "طبيب أطفال", "en": "Pediatrician", "kw": ["pediatr", "pédiatr", "أطفال", "اطفال", "الاطفال", "الأطفال"]},
     "gynecologue": {"fr": "Gynécologue Obstétricien", "ar": "طبيب نساء وتوليد", "en": "Gynecologist", "kw": ["gyneco", "gynéco", "obstet", "نساء", "توليد"]},
     "ophtalmologue": {"fr": "Ophtalmologue", "ar": "طبيب عيون", "en": "Ophthalmologist", "kw": ["ophtalmo", "ophthalm", "optometr", "عيون", "yeux"]},
     "dermatologue": {"fr": "Dermatologue", "ar": "طبيب جلدية", "en": "Dermatologist", "kw": ["dermato", "جلد"]},
@@ -123,7 +150,7 @@ SPECIALTIES = {
     "urologue": {"fr": "Urologue", "ar": "جراحة المسالك البولية", "en": "Urologist", "kw": ["urolo", "بولية"]},
     "endocrinologue": {"fr": "Endocrinologue Diabétologue", "ar": "أمراض الغدد والسكري", "en": "Endocrinologist", "kw": ["endocrin", "diabet", "diabét", "غدد", "سكري"]},
     "rhumatologue": {"fr": "Rhumatologue", "ar": "أمراض الروماتيزم", "en": "Rheumatologist", "kw": ["rhumato", "rheumat", "روماتيزم"]},
-    "radiologue": {"fr": "Radiologue", "ar": "أشعة وتصوير طبي", "en": "Radiologist", "kw": ["radiolog", "imagerie", "diagnostic_imaging", "أشعة", "اشعة"]},
+    "radiologue": {"fr": "Radiologue", "ar": "أشعة وتصوير طبي", "en": "Radiologist", "kw": ["radiolog", "imagerie", "diagnostic_imaging", "scanner", "irm", "أشعة", "اشعة"]},
     "biologiste": {"fr": "Laboratoire d'Analyses", "ar": "مخبر تحاليل طبية", "en": "Medical Lab", "kw": ["biolog", "laboratoire", "laboratory", "labo", "تحاليل", "مخبر"]},
     "chirurgien": {"fr": "Chirurgien", "ar": "جراح", "en": "Surgeon", "kw": ["chirurg", "surgeon", "plastic_surgery", "جراح"]},
     "nephrologue": {"fr": "Néphrologue", "ar": "أمراض الكلى", "en": "Nephrologist", "kw": ["nephro", "néphro", "كلى"]},
@@ -133,7 +160,7 @@ SPECIALTIES = {
 }
 
 # ==============================================================================
-# HELPERS
+# HELPERS & DATA HYGIENE
 # ==============================================================================
 def clean_str(val):
     if val is None or (isinstance(val, float) and pd.isna(val)):
@@ -142,17 +169,137 @@ def clean_str(val):
     s = re.sub(r"\[span_\d+\]\([^)]+\)", "", s)
     return re.sub(r"\s+", " ", s).strip()
 
+
+def has_arabic(text):
+    return bool(re.search(r"[\u0600-\u06FF]", text or ""))
+
+
+def is_non_medical_or_junk(name, extra_blob=""):
+    n = clean_str(name)
+    if len(n) < 3:
+        return True
+    if len(re.findall(r"[A-Za-z\u0600-\u06FF]", n)) < 3:
+        return True
+    n_norm = unidecode(n).lower().strip()
+    if n_norm in JUNK_EXACT_NAMES or re.fullmatch(r"x+|test\d*|\d+", n_norm):
+        return True
+    combined_raw = f"{n} {extra_blob}"
+    combined_ascii = unidecode(combined_raw).lower()
+    if any(bad in combined_ascii for bad in EXCLUDED_LATIN_KEYWORDS):
+        return True
+    if any(bad in combined_raw for bad in EXCLUDED_ARABIC_KEYWORDS):
+        return True
+    return False
+
+
+def smart_title_case(text):
+    """Convert ugly ALL-CAPS strings to clean Title Case while preserving acronyms & Arabic."""
+    s = clean_str(text)
+    if not s or has_arabic(s):
+        return s
+    letters = [c for c in s if c.isalpha()]
+    if not letters:
+        return s
+    upper_ratio = sum(1 for c in letters if c.isupper()) / len(letters)
+    lower_ratio = sum(1 for c in letters if c.islower()) / len(letters)
+    if 0.15 < upper_ratio < 0.85 and lower_ratio > 0.15:
+        s = re.sub(r"\bANENUE\b", "Avenue", s, flags=re.I)
+        return s
+
+    s = re.sub(r"\bANENUE\b", "Avenue", s, flags=re.I)
+
+    def _fix_word(word, idx):
+        if "'" in word:
+            parts = word.split("'")
+            return "'".join(_fix_word(p, idx + i) for i, p in enumerate(parts))
+        if "-" in word:
+            parts = word.split("-")
+            return "-".join(_fix_word(p, idx + i) for i, p in enumerate(parts))
+        clean_w = re.sub(r"[^A-Za-zÀ-ÿ]", "", word)
+        if clean_w.upper() in ACRONYMS_UPPER:
+            return word.upper()
+        if clean_w.lower() == "dr":
+            return "Dr."
+        if clean_w.lower() in ("av", "ave"):
+            return "Av."
+        if idx > 0 and clean_w.lower() in LOWERCASE_PARTICLES:
+            return word.lower()
+        return word[:1].upper() + word[1:].lower() if word else word
+
+    words = s.split(" ")
+    return " ".join(_fix_word(w, i) for i, w in enumerate(words))
+
+
+def polish_display_name(name, category, city, gov_fr, from_ckan=False):
+    s = smart_title_case(name)
+    if not s:
+        return s
+    n_ascii = unidecode(s).lower().strip()
+    if n_ascii in GENERIC_NAMES or s.strip() in GENERIC_NAMES:
+        loc = smart_title_case(city) if city else gov_fr
+        if loc and unidecode(loc).lower() not in n_ascii:
+            s = f"{s} — {loc}"
+    elif from_ckan and not has_arabic(s):
+        if category == "pharmacies" and not re.match(r"^(pharmacie|officine)\b", s, flags=re.I):
+            s = f"Pharmacie {s}"
+        elif category == "doctors" and not re.match(r"^(dr\.?|docteur|cabinet|centre|pr\.?|prof)\b", s, flags=re.I):
+            s = f"Dr. {s}"
+    return s
+
+
+def deduplicate_address(parts, city, gov_fr):
+    """Build a clean, deduplicated address without 'TOZEUR, Tozeur' or 'توزر, Tozeur' clutter."""
+    raw_segments = []
+    for p in parts:
+        c = clean_str(p)
+        if not c:
+            continue
+        for sub in re.split(r"[,،]+", c):
+            sub_c = clean_str(sub)
+            if sub_c:
+                raw_segments.append(sub_c)
+
+    if city:
+        raw_segments.append(clean_str(city))
+    if gov_fr:
+        raw_segments.append(clean_str(gov_fr))
+
+    seen_norm = set()
+    clean_out = []
+    for seg in raw_segments:
+        formatted = smart_title_case(seg) if not has_arabic(seg) else seg
+        key = re.sub(r"[^a-z0-9\u0600-\u06FF]", "", unidecode(formatted).lower() if not has_arabic(formatted) else formatted)
+        if not key or key in seen_norm:
+            continue
+        if any(key in existing and len(existing) > len(key) + 2 for existing in seen_norm):
+            continue
+        seen_norm.add(key)
+        clean_out.append(formatted)
+
+    return ", ".join(clean_out) if clean_out else gov_fr
+
+
 def norm_key(text):
     t = unidecode(clean_str(text)).lower()
     t = re.sub(r"\b(dr|docteur|doc|pharmacie|officine|cabinet|medical|clinique|ep|epouse|mme|mr)\b", "", t)
     t = re.sub(r"[^a-z0-9]", "", t)
     return t
 
+
 def sorted_name_tokens(text):
     t = unidecode(clean_str(text)).lower()
     t = re.sub(r"\b(dr|docteur|doc|pharmacie|officine|cabinet|medical|clinique|ep|epouse|mme|mr)\b", "", t)
     toks = sorted(w for w in re.findall(r"[a-z]+", t) if len(w) > 1)
     return "".join(toks)
+
+
+def slugify_seo(name, item_id):
+    s = unidecode(clean_str(name)).lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    if len(s) > 52:
+        s = s[:52].rstrip("-")
+    return f"{s}-{item_id}" if s else item_id
+
 
 def clean_phone(raw):
     s = clean_str(raw)
@@ -164,6 +311,7 @@ def clean_phone(raw):
         if len(digits) == 8:
             return f"+216{digits}"
     return ""
+
 
 def detect_governorate(primary_text, secondary_text="", lat=None, lng=None):
     ordered_govs = [k for k in GOVERNORATES.keys() if k != "tunis"] + ["tunis"]
@@ -193,12 +341,56 @@ def detect_governorate(primary_text, secondary_text="", lat=None, lng=None):
         return best_slug
     return "tunis"
 
+
 def detect_specialty(raw_spec, raw_type=""):
-    blob = f"{clean_str(raw_spec).lower()} {unidecode(clean_str(raw_spec)).lower()} {clean_str(raw_type).lower()}"
+    blob = f"{clean_str(raw_spec).lower()} {unidecode(clean_str(raw_spec)).lower()} {unidecode(clean_str(raw_type)).lower()}"
     for slug, info in SPECIALTIES.items():
+        if slug in ("pharmacie", "clinique"):
+            continue
         if any(k in blob for k in info["kw"]):
             return slug
     return "generaliste"
+
+
+def classify_category_and_specialty(name, cat_hint="", basic_hint="", source=""):
+    """Accurately separate pharmacies, true clinics/hospitals/labs, and individual doctors/dentists."""
+    name_ascii = unidecode(clean_str(name)).lower()
+    hint_ascii = unidecode(f"{cat_hint} {basic_hint}").lower()
+    full_blob = f"{hint_ascii} {name_ascii} {clean_str(name)}"
+
+    if any(w in full_blob for w in ("pharmac", "drugstore", "officine", "صيدل")):
+        return "pharmacies", "pharmacie"
+
+    if any(w in full_blob for w in ("laboratoire", "laboratory", "labo ", "labo.", "تحاليل", "مخبر", "centre de radiologie", "centre d'imagerie", "diagnostic_imaging")):
+        sp = "radiologue" if any(w in full_blob for w in ("radiolog", "imagerie", "scanner", "irm", "أشعة")) else "biologiste"
+        return "clinics", sp
+
+    is_solo_practice = bool(
+        re.search(r"\b(dr\.?|docteur|dentiste|cabinet|kine|kinesitherap|orthodont|dental smile|medecin)\b", name_ascii)
+        or any(w in name for w in ("الدكتور", "الدكتورة", "عيادة", "طبيب", "دكتور"))
+    )
+    is_major_facility = bool(
+        re.search(r"\b(hopital|hospital|chu|polyclinique|clinique|centre hospitalier|centre medical|centre de dialyse|croissant rouge|samu)\b", name_ascii)
+        or any(w in name for w in ("مستشفى", "مصحة", "مركز صحي", "مركز طبي"))
+    )
+
+    if is_major_facility:
+        return "clinics", "clinique"
+
+    if is_solo_practice:
+        return "doctors", detect_specialty(f"{name} {cat_hint} {basic_hint}", source)
+
+    if any(w in hint_ascii for w in ("hospital", "hopital", "polyclinique", "medical_center", "urgent_care")):
+        return "clinics", "clinique"
+
+    if "dental" in hint_ascii or "dentist" in hint_ascii:
+        return "doctors", "dentiste"
+
+    if any(w in hint_ascii for w in ("clinic", "clinique")) and not any(w in hint_ascii for w in ("doctor", "physician", "therap", "pediatr", "cardio", "dermato", "gyneco", "ophthalm")):
+        return "clinics", "clinique"
+
+    return "doctors", detect_specialty(f"{name} {cat_hint} {basic_hint}", source)
+
 
 def detect_shift(text, hours=""):
     t_blob = f"{clean_str(text).lower()} {unidecode(clean_str(text)).lower()}"
@@ -209,9 +401,11 @@ def detect_shift(text, hours=""):
         return "garde"
     return "day"
 
+
 def make_id(category, gov, name):
     h = hashlib.md5(f"{category}:{gov}:{norm_key(name)}".encode()).hexdigest()[:8]
     return f"{category[:3]}-{gov}-{h}"
+
 
 # ==============================================================================
 # 1. FETCH OVERTURE MAPS PLACES (Meta + Microsoft + Foursquare — Zero Billing!)
@@ -228,6 +422,7 @@ def get_latest_overture_release():
         log.warning(f"Overture STAC discovery failed ({e}), using fallback {OVERTURE_FALLBACK_RELEASE}")
     return OVERTURE_FALLBACK_RELEASE
 
+
 def fetch_overture_places():
     release = get_latest_overture_release()
     s3_path = f"s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*"
@@ -240,8 +435,6 @@ def fetch_overture_places():
         con.execute("SET s3_access_key_id='';")
         con.execute("SET s3_secret_access_key='';")
 
-        # Tunisia bounding box: lng [7.5, 11.6], lat [30.2, 37.6]
-        # Schema v2.0.0: taxonomy.primary, taxonomy.hierarchy, basic_category, phones[], addresses[]
         sql = f"""
         SELECT
             names.primary AS name,
@@ -253,8 +446,8 @@ def fetch_overture_places():
             COALESCE(addresses[1].locality, '') AS locality,
             COALESCE(addresses[1].region, '') AS region,
             COALESCE(addresses[1].country, '') AS country,
-            bbox.ymin AS lat,
-            bbox.xmin AS lng,
+            (bbox.ymin + bbox.ymax) / 2.0 AS lat,
+            (bbox.xmin + bbox.xmax) / 2.0 AS lng,
             COALESCE(confidence, 0.0) AS conf
         FROM read_parquet('{s3_path}', filename=false, hive_partitioning=1)
         WHERE bbox.xmin BETWEEN 7.5 AND 11.6
@@ -294,27 +487,13 @@ def fetch_overture_places():
     records = []
     with_phone = 0
     for _, row in df.iterrows():
-        name = clean_str(row["name"])
-        if len(name) < 3:
-            continue
+        raw_name = clean_str(row["name"])
         cat_p = clean_str(row["cat_primary"]).lower()
         basic = clean_str(row["basic_cat"]).lower()
-        blob = f"{cat_p} {basic} {name.lower()}"
-
-        # Skip non-medical beauty/vet/gym items that sometimes sit near health categories
-        if any(bad in blob for bad in ("veterinar", "vet ", "animal", "pet_", "gym", "fitness", "spa", "massage", "salon", "coiff", "esthetique", "beauty", "optician", "opticien", "lunett", "parapharmac")):
+        if is_non_medical_or_junk(raw_name, f"{cat_p} {basic}"):
             continue
 
-        if any(w in blob for w in ("pharmac", "drugstore", "officine", "صيدلية")):
-            category, spec_slug = "pharmacies", "pharmacie"
-        elif any(w in blob for w in ("hospital", "hopital", "hôpital", "clinique", "clinic", "medical_center", "polyclinique", "مستشفى", "مصحة")):
-            category, spec_slug = "clinics", "clinique"
-        elif any(w in blob for w in ("laborator", "labo", "تحاليل", "مخبر", "radiolog", "diagnostic_imaging")):
-            category = "clinics"
-            spec_slug = "radiologue" if ("radiolog" in blob or "imaging" in blob) else "biologiste"
-        else:
-            category = "doctors"
-            spec_slug = detect_specialty(f"{cat_p} {basic} {name}")
+        category, spec_slug = classify_category_and_specialty(raw_name, cat_p, basic, "overture")
 
         lat = float(row["lat"]) if pd.notna(row["lat"]) else None
         lng = float(row["lng"]) if pd.notna(row["lng"]) else None
@@ -331,8 +510,10 @@ def fetch_overture_places():
         locality = clean_str(row["locality"])
         region = clean_str(row["region"])
         gov = detect_governorate(f"{region} {locality}", addr_free, lat, lng)
-        city = locality or GOVERNORATES[gov]["fr"]
-        full_addr = ", ".join(p for p in [addr_free, city, GOVERNORATES[gov]["fr"]] if p and p.lower() != addr_free.lower()) if addr_free else f"{city}, {GOVERNORATES[gov]['fr']}"
+        gov_fr = GOVERNORATES[gov]["fr"]
+        city = smart_title_case(locality) if locality else gov_fr
+        name = polish_display_name(raw_name, category, city, gov_fr, from_ckan=False)
+        full_addr = deduplicate_address([addr_free], city, gov_fr)
 
         records.append({
             "category": category,
@@ -353,14 +534,16 @@ def fetch_overture_places():
             "source": "overture",
         })
 
-    log.info(f"Overture Maps fetched: {len(records)} health records ({with_phone} with phone numbers)!")
+    log.info(f"Overture Maps fetched: {len(records)} clean health records ({with_phone} with phone numbers)!")
     return records
 
+
 # ==============================================================================
-# 2. FETCH OPENSTREETMAP VIA GEOFABRIK DAILY PBF (FAST, ZERO TIMEOUTS)
+# 2. FETCH OPENSTREETMAP VIA GEOFABRIK DAILY PBF
 # ==============================================================================
 OSM_AMENITIES = {"pharmacy", "doctors", "dentist", "clinic", "hospital"}
 OSM_HEALTHCARE = {"pharmacy", "doctor", "dentist", "clinic", "hospital", "laboratory", "physiotherapist"}
+
 
 class TunisiaHealthOSMHandler(osmium.SimpleHandler):
     def __init__(self):
@@ -382,21 +565,20 @@ class TunisiaHealthOSMHandler(osmium.SimpleHandler):
         name_ar = name_ar or name_fr
 
         spec_raw = tags.get("healthcare:speciality") or tags.get("speciality") or healthcare or amenity
-        if amenity == "pharmacy" or healthcare == "pharmacy":
-            category, spec_slug = "pharmacies", "pharmacie"
-        elif amenity in ("hospital", "clinic") or healthcare in ("hospital", "clinic", "laboratory"):
-            category = "clinics"
-            spec_slug = "biologiste" if healthcare == "laboratory" else "clinique"
-        else:
-            category = "doctors"
-            spec_slug = detect_specialty(f"{spec_raw} {name_fr} {name_ar}", amenity)
+        if is_non_medical_or_junk(name_fr, f"{name_ar} {spec_raw} {amenity} {healthcare}"):
+            return
+
+        category, spec_slug = classify_category_and_specialty(f"{name_fr} {name_ar}", spec_raw, f"{amenity} {healthcare}", "osm")
 
         addr_parts = [tags.get("addr:street", ""), tags.get("addr:suburb", ""), tags.get("addr:city", ""), tags.get("addr:state", "")]
-        address = ", ".join([clean_str(p) for p in addr_parts if clean_str(p)])
-        gov = detect_governorate(f"{tags.get('addr:state', '')} {tags.get('addr:city', '')}", address, float(lat), float(lng))
-        city = clean_str(tags.get("addr:city") or GOVERNORATES[gov]["fr"])
-        if not address:
-            address = f"{city}, {GOVERNORATES[gov]['fr']}"
+        raw_addr = ", ".join([clean_str(p) for p in addr_parts if clean_str(p)])
+        gov = detect_governorate(f"{tags.get('addr:state', '')} {tags.get('addr:city', '')}", raw_addr, float(lat), float(lng))
+        gov_fr = GOVERNORATES[gov]["fr"]
+        city = smart_title_case(clean_str(tags.get("addr:city") or gov_fr))
+        name_fr = polish_display_name(name_fr, category, city, gov_fr, from_ckan=False)
+        name_ar = polish_display_name(name_ar, category, city, gov_fr, from_ckan=False)
+        address = deduplicate_address(addr_parts, city, gov_fr)
+
         hours = clean_str(tags.get("opening_hours", ""))
         phone = clean_phone(tags.get("phone") or tags.get("contact:phone") or tags.get("mobile"))
         whatsapp = clean_phone(tags.get("contact:whatsapp"))
@@ -432,6 +614,7 @@ class TunisiaHealthOSMHandler(osmium.SimpleHandler):
                 avg_lng = sum(p[1] for p in pts) / len(pts)
                 self._process(w.tags, avg_lat, avg_lng)
 
+
 def fetch_osm():
     log.info(f"Downloading Geofabrik Tunisia OSM PBF extract ({GEOFABRIK_PBF_URL})...")
     tmp_pbf = os.path.join(tempfile.gettempdir(), "tunisia-latest.osm.pbf")
@@ -447,7 +630,7 @@ def fetch_osm():
         handler = TunisiaHealthOSMHandler()
         handler.apply_file(tmp_pbf, locations=True, idx="flex_mem")
         with_phone = sum(1 for r in handler.records if r.get("phone"))
-        log.info(f"OSM PBF parsed: {len(handler.records)} health records ({with_phone} with phone numbers)!")
+        log.info(f"OSM PBF parsed: {len(handler.records)} clean health records ({with_phone} with phone numbers)!")
         return handler.records
     except Exception as e:
         log.error(f"Geofabrik OSM PBF fetch/parse failed: {e}")
@@ -458,6 +641,7 @@ def fetch_osm():
                 os.remove(tmp_pbf)
             except OSError:
                 pass
+
 
 # ==============================================================================
 # 3. TUNISIAN GOVERNMENT OPEN DATA (CNAM + Ministry Specialists XML + Officines)
@@ -503,6 +687,7 @@ def parse_resilient_xml(content):
             rows.append(row)
     return pd.DataFrame(rows) if rows else None
 
+
 def read_tabular_bytes(content, url, fmt=""):
     url_l, fmt_l = url.lower(), fmt.lower()
     raw = content.lstrip(b"\xef\xbb\xbf\r\n\t ")
@@ -531,6 +716,7 @@ def read_tabular_bytes(content, url, fmt=""):
                 continue
     return None
 
+
 def pick_col(cols, candidates):
     norm_cols = {unidecode(str(c)).lower().strip(): c for c in cols}
     for cand in candidates:
@@ -538,6 +724,7 @@ def pick_col(cols, candidates):
             if cand in k:
                 return orig
     return None
+
 
 def fetch_ckan_datasets():
     records = []
@@ -584,14 +771,15 @@ def fetch_ckan_datasets():
 
             count, with_phone = 0, 0
             for _, row in df.iterrows():
-                name = clean_str(row.get(c_name))
-                if c_prenom and clean_str(row.get(c_prenom)) and clean_str(row.get(c_prenom)) not in name:
-                    name = f"{name} {clean_str(row.get(c_prenom))}".strip()
-                if len(name) < 3:
-                    continue
+                raw_name = clean_str(row.get(c_name))
+                if c_prenom and clean_str(row.get(c_prenom)) and clean_str(row.get(c_prenom)) not in raw_name:
+                    raw_name = f"{raw_name} {clean_str(row.get(c_prenom))}".strip()
 
                 spec_raw = clean_str(row.get(c_spec)) if c_spec else ""
                 cat_raw = clean_str(row.get(c_cat)) if c_cat else ""
+                if is_non_medical_or_junk(raw_name, f"{cat_raw} {spec_raw}"):
+                    continue
+
                 gov_raw = clean_str(row.get(c_gov)) if c_gov else ""
                 city_raw = clean_str(row.get(c_city)) if c_city else ""
                 addr1 = clean_str(row.get(c_addr)) if c_addr else ""
@@ -606,20 +794,12 @@ def fetch_ckan_datasets():
                 if phone_raw:
                     with_phone += 1
 
-                blob = f"{label} {cat_raw} {spec_raw} {name}".lower()
-                if "officine" in blob or "pharmac" in blob:
-                    category, spec_slug = "pharmacies", "pharmacie"
-                elif any(k in blob for k in ("clinique", "hopital", "hôpital", "polyclinique", "centre de")):
-                    category, spec_slug = "clinics", "clinique"
-                elif "labo" in blob or "biolog" in blob:
-                    category, spec_slug = "clinics", "biologiste"
-                else:
-                    category = "doctors"
-                    spec_slug = detect_specialty(f"{spec_raw} {cat_raw}", label)
-
+                category, spec_slug = classify_category_and_specialty(raw_name, f"{label} {spec_raw}", cat_raw, label)
                 gov = detect_governorate(f"{gov_raw} {city_raw}", addr_raw)
-                city = city_raw or GOVERNORATES[gov]["fr"]
-                full_addr = ", ".join(p for p in [addr_raw, city, GOVERNORATES[gov]["fr"]] if p)
+                gov_fr = GOVERNORATES[gov]["fr"]
+                city = smart_title_case(city_raw) if city_raw else gov_fr
+                name = polish_display_name(raw_name, category, city, gov_fr, from_ckan=True)
+                full_addr = deduplicate_address([addr1, addr2], city, gov_fr)
 
                 records.append({
                     "category": category,
@@ -640,8 +820,9 @@ def fetch_ckan_datasets():
                     "source": label,
                 })
                 count += 1
-            log.info(f"  Parsed {count} rows from {label} ({with_phone} with phone numbers)")
+            log.info(f"  Parsed {count} clean rows from {label} ({with_phone} with phone numbers)")
     return records
+
 
 # ==============================================================================
 # 4. SMART MERGE, CROSS-DATASET PHONE ENRICHMENT & QUALITY GATE
@@ -650,9 +831,15 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
     merged = {}
 
     def ingest(rec, priority=False):
+        if is_non_medical_or_junk(rec.get("name_fr", ""), rec.get("name_ar", "")):
+            return
         tok_key = sorted_name_tokens(rec["name_fr"])
         if not tok_key:
-            return
+            ar_clean = re.sub(r"\s+", "", clean_str(rec.get("name_ar") or rec.get("name_fr")))
+            if len(ar_clean) < 4:
+                return
+            tok_key = hashlib.md5(ar_clean.encode("utf-8")).hexdigest()[:12]
+
         key = f"{rec['category']}:{rec['gov']}:{tok_key}"
         if key not in merged:
             merged[key] = rec
@@ -667,12 +854,13 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
             existing["cnam"] = True
         if rec.get("specialty") != "generaliste" and existing.get("specialty") == "generaliste":
             existing["specialty"] = rec["specialty"]
-        if re.search(r"[\u0600-\u06FF]", rec.get("name_ar", "")) and not re.search(r"[\u0600-\u06FF]", existing.get("name_ar", "")):
+        if has_arabic(rec.get("name_ar", "")) and not has_arabic(existing.get("name_ar", "")):
             existing["name_ar"] = rec["name_ar"]
+        if not has_arabic(rec.get("name_fr", "")) and has_arabic(existing.get("name_fr", "")):
+            existing["name_fr"] = rec["name_fr"]
         if priority:
             existing["verified"] = True
 
-    # Ingest rich GPS + phone sources first, then enrich with CNAM & Ministry data
     for r in overture_recs:
         ingest(r)
     for r in osm_recs:
@@ -682,7 +870,6 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
     for r in custom_recs:
         ingest(r, priority=True)
 
-    # Cross-governorate enrichment by identical full name
     phone_index = defaultdict(set)
     for rec in merged.values():
         if rec.get("phone"):
@@ -718,13 +905,11 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
             elif r["category"] == "pharmacies":
                 pharm_fallback_by_gov[r["gov"]].append(r)
 
-        # Backfill official pharmacies ONLY for governorates below MIN_PHARMACIES_PER_GOV
         backfilled = 0
         for gov_slug in GOVERNORATES.keys():
             have = pharm_with_phone_by_gov[gov_slug]
             need = max(0, MIN_PHARMACIES_PER_GOV - have)
             if need > 0 and pharm_fallback_by_gov[gov_slug]:
-                # Prefer exact GPS or longer street addresses first
                 cands = sorted(
                     pharm_fallback_by_gov[gov_slug],
                     key=lambda x: (-(1 if x.get("geo_exact") else 0), -len(clean_str(x.get("address")))),
@@ -735,11 +920,12 @@ def merge_records(overture_recs, osm_recs, gov_recs, custom_recs):
 
         log.info(
             f"Quality Gate applied: kept {len(clean_recs)} / {len(all_recs)} records "
-            f"(100% doctors & clinics have phone+address; backfilled {backfilled} official pharmacies so 0 governorates are empty)."
+            f"(100% doctors & clinics have phone+address; backfilled {backfilled} official pharmacies)."
         )
         return clean_recs
 
     return all_recs
+
 
 def geocode_missing(records):
     cache = {}
@@ -789,25 +975,33 @@ def geocode_missing(records):
         json.dump(cache, f, ensure_ascii=False, separators=(",", ":"))
     log.info(f"Geocoding done: {hits}/{attempts} hits. Cache size: {len(cache)}")
 
+
 # ==============================================================================
-# 5. EXPORT SHARDED MINIFIED JSON
+# 5. EXPORT SHARDED MINIFIED JSON (With SEO Slugs & Specialty Counts)
 # ==============================================================================
 def export_shards(records):
     buckets = defaultdict(lambda: defaultdict(list))
     counts = defaultdict(lambda: defaultdict(int))
+    spec_counts = defaultdict(int)
     phone_counts = defaultdict(int)
+    cnam_total = 0
 
     for rec in records:
         cat, gov = rec["category"], rec["gov"]
-        spec_meta = SPECIALTIES.get(rec["specialty"], SPECIALTIES["generaliste"])
+        spec_slug = rec["specialty"] if rec["specialty"] in SPECIALTIES else "generaliste"
+        spec_meta = SPECIALTIES[spec_slug]
         if rec["phone"]:
             phone_counts[cat] += 1
+        if rec.get("cnam"):
+            cnam_total += 1
 
+        item_id = make_id(cat, gov, rec["name_fr"])
         item = {
-            "id": make_id(cat, gov, rec["name_fr"]),
+            "id": item_id,
+            "slug": slugify_seo(rec["name_fr"], item_id),
             "n_fr": rec["name_fr"],
             "n_ar": rec["name_ar"],
-            "sp": rec["specialty"],
+            "sp": spec_slug,
             "sp_fr": spec_meta["fr"],
             "sp_ar": spec_meta["ar"],
             "sp_en": spec_meta["en"],
@@ -826,6 +1020,7 @@ def export_shards(records):
         }
         buckets[cat][gov].append(item)
         counts[cat][gov] += 1
+        spec_counts[spec_slug] += 1
 
     for cat in ("doctors", "pharmacies", "clinics"):
         cat_dir = os.path.join(DATA_DIR, cat)
@@ -837,7 +1032,13 @@ def export_shards(records):
 
     meta = {
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "totals": {cat: sum(counts[cat].values()) for cat in ("doctors", "pharmacies", "clinics")},
+        "schema_version": "3.0",
+        "totals": {
+            "doctors": sum(counts["doctors"].values()),
+            "pharmacies": sum(counts["pharmacies"].values()),
+            "clinics": sum(counts["clinics"].values()),
+            "cnam": cnam_total,
+        },
         "with_phone": dict(phone_counts),
         "governorates": {
             slug: {
@@ -846,11 +1047,15 @@ def export_shards(records):
             }
             for slug, g in GOVERNORATES.items()
         },
-        "specialties": {slug: {"fr": s["fr"], "ar": s["ar"], "en": s["en"]} for slug, s in SPECIALTIES.items()},
+        "specialties": {
+            slug: {"fr": s["fr"], "ar": s["ar"], "en": s["en"], "count": spec_counts[slug]}
+            for slug, s in SPECIALTIES.items()
+        },
     }
     with open(os.path.join(DATA_DIR, "meta.json"), "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, separators=(",", ":"))
     log.info(f"Export complete! Totals: {meta['totals']} | With phones: {meta['with_phone']}")
+
 
 def main():
     custom_recs = []
@@ -863,6 +1068,7 @@ def main():
     merged = merge_records(overture_recs, osm_recs, gov_recs, custom_recs)
     geocode_missing(merged)
     export_shards(merged)
+
 
 if __name__ == "__main__":
     main()
